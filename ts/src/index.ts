@@ -25,4 +25,6 @@ export {
   UnknownIssuerError,
 } from "./errors.js";
 export { KeyRegistry } from "./token.js";
+export { InMemoryDelegationRevocationStore, InMemoryRevocationStore } from "./revocation.js";
+export type { RevocationStore } from "./revocation.js";
 export { b64urlDecode, b64urlEncode } from "./base64.js";

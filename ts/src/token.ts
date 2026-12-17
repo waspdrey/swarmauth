@@ -15,8 +15,10 @@ import {
   MalformedTokenError,
   TokenExpiredError,
   TokenNotYetValidError,
+  TokenRevokedError,
   UnknownIssuerError,
 } from "./errors.js";
+import type { RevocationStore } from "./revocation.js";
 
 export const TOKEN_TYPE = "JCT";
 export const ALG = "EdDSA";
@@ -232,6 +234,9 @@ export interface VerifyOptions {
   registry?: KeyRegistry;
   audience?: string;
   leewaySeconds?: number;
+  /** When supplied, a token (or, for a delegated token, its parent) whose
+   * `jti` is revoked is rejected with TokenRevokedError (SPEC.md §4 step 9). */
+  revocationStore?: RevocationStore;
 }
 
 export class KeyRegistry {
@@ -323,11 +328,19 @@ function assertAttenuated(parent: CapabilityClaims, child: CapabilityClaims): vo
   }
 }
 
-/** Fully verify a token: signature, TTL ceiling, expiry, and (optionally) audience.
+async function assertNotRevoked(claims: CapabilityClaims, options: VerifyOptions): Promise<void> {
+  if (options.revocationStore && (await options.revocationStore.isRevoked(claims.jti))) {
+    throw new TokenRevokedError(`Token '${claims.jti}' has been revoked`);
+  }
+}
+
+/** Fully verify a token: signature, TTL ceiling, expiry, revocation (when a
+ * `revocationStore` is supplied), and (optionally) audience.
  *
  * Supports either a single trusted issuer key or a KeyRegistry for root and
- * delegated holder keys. RevocationStore remains outside this reference
- * implementation; callers should enforce revocation before execution.
+ * delegated holder keys. Revocation is checked only after the signature and
+ * lifetime checks pass, for the token itself and for its parent, so revoking
+ * a parent `jti` rejects every token attenuated from it.
  */
 export async function verify(token: string, options: VerifyOptions): Promise<CapabilityClaims> {
   if ((options.issuerPublicKey === undefined) === (options.registry === undefined)) {
@@ -356,6 +369,8 @@ export async function verify(token: string, options: VerifyOptions): Promise<Cap
     throw new TokenExpiredError(`Token expired at ${claims.exp}, now is ${now}`);
   }
 
+  await assertNotRevoked(claims, options);
+
   if (options.audience !== undefined && claims.sub !== options.audience) {
     throw new AudienceMismatchError(`Token audience '${claims.sub}' does not match '${options.audience}'`);
   }
@@ -375,6 +390,7 @@ export async function verify(token: string, options: VerifyOptions): Promise<Cap
     if (parentParsed.claims.exp - parentParsed.claims.iat > MAX_TTL_SECONDS) {
       throw new TokenExpiredError("Parent token TTL exceeds maximum");
     }
+    await assertNotRevoked(parentParsed.claims, options);
     assertAttenuated(parentParsed.claims, claims);
   } else if (claims.dlg) {
     throw new DelegationError("A delegable token cannot be presented as an execution credential");

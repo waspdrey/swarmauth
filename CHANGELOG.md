@@ -23,6 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   immediately before commit.
 - Validated-claims adapters for generic OAuth delegation, WIMSE workloads,
   and Microsoft Entra Agent ID/OBO flows.
+- TypeScript SDK: `RevocationStore` interface, `InMemoryRevocationStore`, and
+  `InMemoryDelegationRevocationStore` with cascading `revokeTree`, mirroring
+  `swarmauth/revocation.py`. `verify` takes an optional `revocationStore` and
+  rejects a revoked token, or a delegated token whose parent is revoked, with
+  `TokenRevokedError` (SPEC.md §4 step 9).
 
 ## [0.1.8] - 2026-11-09
 
