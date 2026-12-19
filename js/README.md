@@ -21,7 +21,7 @@ import { randomBytes } from "node:crypto";
 import {
   Grant,
   IssuerPolicy,
-  SwarmAuthError,
+  UsageTracker,
   guard,
   issue,
   publicKeyFromSeed,
@@ -53,21 +53,7 @@ const policy = new IssuerPolicy([
 policy.check(request);
 const token = issue({ privateKey, ...request });
 
-const usage = new Map();
-const tracker = {
-  checkAndRecord(claims, amount = 0) {
-    const state = usage.get(claims.jti) ?? { calls: 0, amount: 0 };
-    const calls = state.calls + 1;
-    const spent = state.amount + amount;
-    if (claims.constraints.max_calls != null && calls > claims.constraints.max_calls) {
-      throw new SwarmAuthError("CONSTRAINT_VIOLATION", "max_calls exceeded");
-    }
-    if (claims.constraints.max_amount_usd != null && spent > claims.constraints.max_amount_usd) {
-      throw new SwarmAuthError("CONSTRAINT_VIOLATION", "max_amount_usd exceeded");
-    }
-    usage.set(claims.jti, { calls, amount: spent });
-  },
-};
+const tracker = new UsageTracker();
 
 const processPayout = guard(
   ({ destinationAccount, amountUsd }) => ({ destinationAccount, amountUsd, status: "sent" }),
@@ -84,7 +70,13 @@ const receipt = useToken(token, () =>
 );
 ```
 
-`guard` binds the audience to the capability string. Pass `audience` when the token's `sub` is different. A token that sets `max_calls`, `max_amount_usd`, or `rate_limit_per_min` is rejected when `tracker` is omitted. The tracker above is the smallest counter that enforces those two ceilings. Share one tracker across every verifier that must see the same usage.
+`guard` binds the audience to the capability string. Pass `audience` when the token's `sub` is different. `guard` fails closed when it cannot enforce what the token declares:
+
+- `max_calls`, `max_amount_usd`, or `rate_limit_per_min` with no `tracker` is rejected.
+- `max_amount_usd` with no `amountArg` (or a missing, negative, non-finite or non-number amount) is rejected.
+- `allowed_params` pins compare as JSON: `true` never matches `1`, and a missing argument never matches `null`.
+
+`UsageTracker` is process-local. To share usage across processes, implement `checkAndRecord(claims, amount)` and `checkAndRecordChain(chain, amount)` over a shared store, each atomic. Pass `revocationStore` to `guard` or `verify` to reject revoked tokens (see below).
 
 Wire-format constraint fields stay snake_case (`max_calls`, `max_amount_usd`, `rate_limit_per_min`, `allowed_params`). Grant fields on `Grant` are camelCase (`maxCalls`, `maxAmountUsd`, `maxTtlSeconds`).
 
@@ -126,6 +118,25 @@ registry.registerHolder("agent:worker", publicKeyFromSeed(workerKey));
 
 const claims = verify(child, { registry, audience: "tool:process_payout" });
 ```
+
+The parent's `max_calls`, `max_amount_usd` and `rate_limit_per_min` are shared by every child minted from it. `verifyAndCheck` and `guard` charge each delegated call to both the child and the parent, atomically, so a worker cannot mint ten children to spend the parent's budget ten times. This needs a tracker with `checkAndRecordChain`, which `UsageTracker` has.
+
+`TokenIssuer` wraps a key and an optional `IssuerPolicy`, and refuses to `issue` or `attenuate` anything outside the policy.
+
+## Revocation
+
+```js
+import { InMemoryDelegationRevocationStore, attenuate, parse } from "swarmauth";
+
+const store = new InMemoryDelegationRevocationStore();
+const linked = attenuate({ privateKey: workerKey, parent, iss: "agent:worker", capabilities: ["tool:process_payout"], constraints: { max_calls: 1, max_amount_usd: 50 }, revocationStore: store });
+
+const { jti, exp } = parse(parent).claims;
+store.revokeTree(jti, { expiresAt: exp }); // revokes the parent and every linked child
+verify(linked, { registry, revocationStore: store }); // throws TOKEN_REVOKED
+```
+
+`attenuate` refuses a revoked parent and links the child when the store has `link`. `InMemoryRevocationStore` revokes single tokens. Both forget a revocation once the token has expired. `KeyRegistry` can also stop trusting a key at once with `revoke`, `revokeHolder` or `revokeIssuer`.
 
 ## Errors
 

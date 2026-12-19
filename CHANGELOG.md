@@ -28,6 +28,56 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `swarmauth/revocation.py`. `verify` takes an optional `revocationStore` and
   rejects a revoked token, or a delegated token whose parent is revoked, with
   `TokenRevokedError` (SPEC.md §4 step 9).
+- TypeScript SDK parity with Python: `attenuate`, `issue({ dlg })`,
+  `KeyRegistry` rotation and key revocation, `Grant`, `IssuerPolicy`,
+  `TokenIssuer`, `PolicyViolationError`, `UsageTracker`, and
+  `verifyAndCheck`.
+- JavaScript SDK: `UsageTracker`, `InMemoryRevocationStore`,
+  `InMemoryDelegationRevocationStore`, `TokenIssuer`, and `KeyRegistry`
+  `revoke` / `revokeHolder` / `revokeIssuer`. `attenuate` takes an optional
+  `revocationStore`, refuses a revoked parent, and links the child.
+- `check_and_record_chain` on `UsageTracker` and `RedisUsageTracker`
+  (`checkAndRecordChain` in TypeScript and JavaScript).
+- Six cross-language test vectors for issuance byte parity and strict
+  schema validation.
+
+### Security
+
+- **Delegated limits are now shared.** A delegate could mint any number of
+  children from one parent and spend the parent's `max_calls`,
+  `max_amount_usd`, and `rate_limit_per_min` once per child, because usage
+  was keyed only by the child's `jti`. All three SDKs now charge a delegated
+  call to the verified parent and child together, atomically; a tracker
+  without `check_and_record_chain` is refused for a parent with limits.
+- The execution boundary fails closed when it cannot enforce a limit: a
+  budgeted token with no amount, a token that pins parameters with no
+  params, and a boolean amount are rejected. **Breaking:** `guard` with no
+  `amount_kwarg` (`amountArg`) now rejects a token that sets
+  `max_amount_usd` instead of charging it 0.
+- The JavaScript `guard` forwarded neither `revocationStore` nor
+  `leewaySeconds`, so revoked tokens passed through it. It now forwards both.
+- Base64url decoding is strict in every SDK: characters outside the
+  alphabet and `=` padding are `MALFORMED_TOKEN` instead of being dropped.
+- The TypeScript and JavaScript parsers enforce the claims schema (SPEC.md
+  §4 step 4) as Python does: unknown claims or constraint fields,
+  non-integer `iat`/`exp`, and mistyped limits are rejected.
+- Pins compare with structural JSON equality in TypeScript and JavaScript.
+  JavaScript never matched an object or array pin and TypeScript was
+  sensitive to key order; `true` no longer matches `1` in either.
+- `leewaySeconds` must be an integer from 0 to 30 in TypeScript and
+  JavaScript.
+
+### Fixed
+
+- TypeScript dropped the low surrogate of any non-BMP character (an emoji)
+  when signing, so such tokens differed from every other SDK.
+- JavaScript could not sign a boolean pin and did not escape non-ASCII text
+  the way Python's `ensure_ascii` does.
+- TypeScript signed a whole-number `maxAmountUsd` as `1000` instead of
+  Python's `1000.0`; both TypeScript and JavaScript now use Python's float
+  `repr`, including exponent forms.
+- The TypeScript `tsconfig.json` names its Node types, so the package also
+  builds with TypeScript 6.
 
 ## [0.1.8] - 2026-11-09
 

@@ -131,7 +131,11 @@ ASCII bytes. Header and payload JSON are produced with:
 
 - keys sorted lexicographically,
 - no insignificant whitespace (`separators=(",", ":")`),
-- `ensure_ascii=True` (non-ASCII escaped, avoiding encoding ambiguity).
+- `ensure_ascii=True` (every UTF-16 code unit outside printable ASCII is
+  escaped as `\uXXXX`, so a non-BMP character becomes two surrogate
+  escapes).
+- `max_amount_usd`, when present, is a float written in Python `repr` form
+  (`1000.0`, not `1000`).
 - `dlg` and `prf`, when absent, are omitted. They are not encoded as JSON `null`.
 
 Any conforming implementation MUST reproduce byte-identical JSON for the
@@ -174,7 +178,12 @@ Given a token string `T` and an expected audience `A`, a verifier MUST:
 14. If `max_calls`, `max_amount_usd`, or `rate_limit_per_min` is present
     and the verifier has no usage tracker, reject. Otherwise atomically
     check and update a `jti`-keyed usage record against those limits;
-    reject if the attempted action would violate any of them.
+    reject if the attempted action would violate any of them. For a
+    delegated token, the parent's limits apply too: check and update the
+    parent's and the child's records in one atomic step (§12, rule 7). If
+    `max_amount_usd` is present on the token or its parent and the call
+    reports no amount, reject; if `allowed_params` is non-empty and the
+    call's parameters were not supplied, reject.
 
 Steps 1–11 are pure functions of the token (plus, for step 9, the
 revocation store's current state, and for step 10, the parent token) and
@@ -375,6 +384,11 @@ amount=0.0)` shape:
   (`pip install swarmauth[redis]`); it is never imported by
   `swarmauth.middleware` unless a caller explicitly imports it.
 
+Both also provide `check_and_record_chain(chain, *, amount=0.0)`, which
+reserves one call against every token of a verified delegation chain
+atomically (§12 rule 7). A backend used with delegated tokens whose parent
+carries limits must provide it.
+
 Any backend satisfying the same `check_and_record` shape may be substituted;
 the protocol does not mandate Redis specifically, only that constraint
 enforcement be atomic wherever more than one process can verify tokens
@@ -463,8 +477,16 @@ signed by the holder key of `iss`. Verifiers MUST:
    parent `allowed_params` pin must appear unchanged on the child. The
    child may add pins.
 
+7. Charge every use of a child to the parent's usage record as well as the
+   child's (§4 step 14). The parent's `max_calls`, `max_amount_usd`, and
+   `rate_limit_per_min` are a ceiling across all of its children combined;
+   otherwise a delegate could mint N children and spend N times the
+   parent's allowance. The two records are checked together and updated
+   only if both allow the call.
+
 The reference SDK exposes this as `CapabilityToken.attenuate` /
-`TokenIssuer.attenuate`, and as `KeyRegistry.register_holder`.
+`TokenIssuer.attenuate`, and as `KeyRegistry.register_holder`, and enforces
+rule 7 with `UsageTracker.check_and_record_chain`.
 
 ## 13. Versioning
 

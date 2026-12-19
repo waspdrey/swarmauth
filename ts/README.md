@@ -12,17 +12,17 @@ required.
 
 ## Status
 
-Early. This is the core protocol -- issue, verify, parse, capability and
-parameter checks, single-hop delegation verification, and token revocation
-with cascading (descendant) revocation -- validated byte-for-byte against the
-same [`spec/test-vectors/vectors.json`](../spec/test-vectors/) the Python SDK
-enforces itself against (`npm test`). **Not yet ported from the Python
-SDK:** `attenuate` (minting a delegated token), `KeyRegistry` key rotation
-and key revocation, a shared (Redis) revocation store, distributed usage
-tracking, and framework adapters. Contributions welcome;
-match the Python SDK's shape (`swarmauth/registry.py`,
-`swarmauth/revocation.py`) rather than inventing a different API surface for
-the same concept.
+Early, but at parity with the Python SDK's core: issue, verify, parse,
+capability and parameter checks, one-hop delegation (`attenuate` and
+verification), `KeyRegistry` rotation and key revocation, token revocation
+with cascading (descendant) revocation, `IssuerPolicy` / `TokenIssuer`, and
+`verifyAndCheck` with an in-memory `UsageTracker`. Every root vector in
+[`spec/test-vectors/vectors.json`](../spec/test-vectors/) is re-signed byte
+for byte, and every vector verifies with the same outcome as in Python
+(`npm test`). **Not yet ported:** a shared (Redis) usage tracker or
+revocation store, approvals, receipts, and framework adapters. Contributions
+welcome; match the Python SDK's shape rather than inventing a different API
+surface for the same concept.
 
 ## Install
 
@@ -62,6 +62,58 @@ checkCapability(claims, "tool:process_payout"); // throws CapabilityViolationErr
 `issue`/`verify`/`sign` are `async` (Web Crypto's API is Promise-based);
 everything else (`parse`, `checkCapability`, `checkParams`) is synchronous,
 matching which operations touch the crypto layer in the Python SDK.
+
+## Enforcing a call
+
+`verify` proves a token is genuine and current. Before a tool acts, call
+`verifyAndCheck`, which also checks the capability, the pinned parameters
+and the stateful limits, and fails closed when it cannot enforce one: a pin
+with no `params`, a budget with no `amount`, or a limit with no `tracker` is
+rejected.
+
+```typescript
+import { UsageTracker, verifyAndCheck } from "@swarmauth/core";
+
+const tracker = new UsageTracker(); // share one per verifier process
+
+await verifyAndCheck(token, {
+  issuerPublicKey: toolKeys.publicBytes,
+  audience: "tool:process_payout",
+  requiredCapability: "tool:process_payout",
+  params: { destination_account: "acct_1" },
+  amount: 250,
+  tracker,
+});
+```
+
+Pins compare as JSON: `true` never matches `1`, and a missing parameter
+never matches `null`.
+
+## Delegation
+
+```typescript
+import { KeyRegistry, TokenIssuer, attenuate, issue } from "@swarmauth/core";
+
+const parent = await issue({ issuerKeyPair: rootKeys, iss: "agent:root", sub: "tool:process_payout",
+  capabilities: ["tool:*"], constraints: { maxCalls: 3, maxAmountUsd: 100 }, ttlSeconds: 30, dlg: "agent:worker" });
+
+const child = await attenuate({ issuerKeyPair: workerKeys, parent, iss: "agent:worker",
+  capabilities: ["tool:process_payout"], constraints: { maxCalls: 1, maxAmountUsd: 40 } });
+
+const registry = new KeyRegistry();
+registry.register("agent:root", rootKeys.publicBytes);
+registry.registerHolder("agent:worker", workerKeys.publicBytes); // a holder key is never a root
+```
+
+The parent's limits are shared by every child minted from it:
+`verifyAndCheck` charges each delegated call to the child and the parent
+together, so a worker cannot mint siblings to multiply the parent's budget.
+A custom tracker therefore needs `checkAndRecordChain` as well as
+`checkAndRecord`. `TokenIssuer` wraps a key pair and an optional
+`IssuerPolicy` and refuses to issue or attenuate outside it.
+
+For key rotation, `registry.register(iss, newKey, { rotate: true })` keeps
+the old key valid until `registry.revoke(iss, oldKey)`.
 
 ## Revocation
 
@@ -133,12 +185,13 @@ implements this explicitly and is the piece `spec/test-vectors` most
 directly exercises. If you're porting SwarmAuth to a third language, this
 file (and matching it against the vectors) is where to start.
 
-**Known limitation:** JavaScript's `number` type doesn't distinguish
-`250.0` from `250` the way Python's `float`/`int` do, so a constraint value
-that's a whole-number float (e.g. `max_amount_usd: 250.0`) will canonicalize
-as `250`, not `250.0`, diverging from the Python SDK's output for that
-specific value. Not exercised by the current vectors (which use `250.5`);
-avoid whole-number floats in cross-checked fixtures until this is resolved.
+JavaScript's `number` type doesn't distinguish `250.0` from `250` the way
+Python's `float`/`int` do. `max_amount_usd` is a float in the schema, so it
+is always written with Python's `repr` (`1000.0`, `1e-05`, `1e+16`); the
+`whole_number_amount_signs_as_float` vector checks this. A whole-number
+float inside `allowed_params` still canonicalizes as an integer, since JSON
+values there carry no Python type; pin integers or strings in fixtures that
+must match the Python SDK byte for byte.
 
 ## Testing
 
