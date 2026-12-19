@@ -42,6 +42,16 @@ pip install -e ".[dev,frameworks]"
 pytest tests/test_framework_adapters.py
 ```
 
+The Go SDK in `go/` has no dependencies outside the standard library and
+reads the same `spec/test-vectors/vectors.json`. With Go 1.23 or newer:
+
+```bash
+cd go
+gofmt -l .        # prints nothing when formatted
+go test -race ./...
+go vet ./...
+```
+
 CrewAI is intentionally not part of the `frameworks` extra — its dependency
 chain (chromadb, onnxruntime, embedchain, ...) is heavy enough to noticeably
 slow CI for one adapter. `secure_crewai_tool` is a direct delegation to
