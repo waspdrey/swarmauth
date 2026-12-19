@@ -13,7 +13,17 @@ export function b64urlEncode(data: Uint8Array): string {
   return base64.replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+const B64URL = /^[A-Za-z0-9_-]*$/;
+
+/** Decode unpadded base64url strictly: any character outside the base64url
+ * alphabet (including `=` padding), or a length no encoder can produce,
+ * throws. `Buffer.from(_, "base64")` and `atob` would otherwise drop or
+ * tolerate such characters, so two different strings could decode to the
+ * same bytes. Matches the Python and JavaScript SDKs. */
 export function b64urlDecode(data: string): Uint8Array {
+  if (typeof data !== "string" || !B64URL.test(data) || data.length % 4 === 1) {
+    throw new TypeError("not unpadded base64url");
+  }
   const padded = data.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (data.length % 4)) % 4);
   if (typeof Buffer !== "undefined") {
     return new Uint8Array(Buffer.from(padded, "base64"));

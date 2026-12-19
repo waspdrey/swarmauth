@@ -19,7 +19,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "npm run build && node --test dist/test/vectors.test.js"
+    "test": "npm run build && node --test dist/test/vectors.test.js dist/test/revocation.test.js dist/test/parity.test.js"
   },
   "keywords": [
     "ai-agents",

@@ -251,6 +251,183 @@
       "root_iss": "agent:requester-01",
       "delegate_iss": "agent:worker-02",
       "delegate_public_key_hex": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7"
+    },
+    {
+      "name": "whole_number_amount_signs_as_float",
+      "valid": true,
+      "description": "max_amount_usd 1000 is a Python float and is signed as 1000.0. An SDK that writes 1000 produces different bytes and a different signature.",
+      "header": {
+        "alg": "EdDSA",
+        "typ": "JCT",
+        "kid": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+      },
+      "claims": {
+        "iss": "agent:requester-01",
+        "sub": "tool:process_payout",
+        "capabilities": [
+          "tool:process_payout"
+        ],
+        "constraints": {
+          "max_calls": null,
+          "max_amount_usd": 1000.0,
+          "rate_limit_per_min": null,
+          "allowed_params": {}
+        },
+        "iat": 1700000000,
+        "exp": 1700000030,
+        "jti": "vector-whole-amount-0009"
+      },
+      "signing_input": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6e30sIm1heF9hbW91bnRfdXNkIjoxMDAwLjAsIm1heF9jYWxscyI6bnVsbCwicmF0ZV9saW1pdF9wZXJfbWluIjpudWxsfSwiZXhwIjoxNzAwMDAwMDMwLCJpYXQiOjE3MDAwMDAwMDAsImlzcyI6ImFnZW50OnJlcXVlc3Rlci0wMSIsImp0aSI6InZlY3Rvci13aG9sZS1hbW91bnQtMDAwOSIsInN1YiI6InRvb2w6cHJvY2Vzc19wYXlvdXQifQ",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6e30sIm1heF9hbW91bnRfdXNkIjoxMDAwLjAsIm1heF9jYWxscyI6bnVsbCwicmF0ZV9saW1pdF9wZXJfbWluIjpudWxsfSwiZXhwIjoxNzAwMDAwMDMwLCJpYXQiOjE3MDAwMDAwMDAsImlzcyI6ImFnZW50OnJlcXVlc3Rlci0wMSIsImp0aSI6InZlY3Rvci13aG9sZS1hbW91bnQtMDAwOSIsInN1YiI6InRvb2w6cHJvY2Vzc19wYXlvdXQifQ.vdh7WjbL9YlgFD9XPYjnxcCYfKYKLjEWaOhMA9N9nkIxvmEohtPw7J4wYBJ0r8R1Ji_4pjVoM0vbWMWtSStdDA"
+    },
+    {
+      "name": "non_ascii_text_and_boolean_pin",
+      "valid": true,
+      "description": "iss contains a Latin-1 letter, an emoji (two UTF-16 surrogates) and DEL; allowed_params pins a boolean and a non-ASCII string. Canonical JSON escapes every non-printable-ASCII UTF-16 code unit as \\uXXXX.",
+      "header": {
+        "alg": "EdDSA",
+        "typ": "JCT",
+        "kid": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+      },
+      "claims": {
+        "iss": "agent:caf\u00e9-\ud83d\ude00-\u007f",
+        "sub": "tool:process_payout",
+        "capabilities": [
+          "tool:process_payout"
+        ],
+        "constraints": {
+          "max_calls": null,
+          "max_amount_usd": null,
+          "rate_limit_per_min": null,
+          "allowed_params": {
+            "dry_run": true,
+            "memo": "na\u00efve \u2028 \ud83d\udcb8"
+          }
+        },
+        "iat": 1700000000,
+        "exp": 1700000030,
+        "jti": "vector-non-ascii-0010"
+      },
+      "signing_input": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6eyJkcnlfcnVuIjp0cnVlLCJtZW1vIjoibmFcdTAwZWZ2ZSBcdTIwMjggXHVkODNkXHVkY2I4In0sIm1heF9hbW91bnRfdXNkIjpudWxsLCJtYXhfY2FsbHMiOm51bGwsInJhdGVfbGltaXRfcGVyX21pbiI6bnVsbH0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpjYWZcdTAwZTktXHVkODNkXHVkZTAwLVx1MDA3ZiIsImp0aSI6InZlY3Rvci1ub24tYXNjaWktMDAxMCIsInN1YiI6InRvb2w6cHJvY2Vzc19wYXlvdXQifQ",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6eyJkcnlfcnVuIjp0cnVlLCJtZW1vIjoibmFcdTAwZWZ2ZSBcdTIwMjggXHVkODNkXHVkY2I4In0sIm1heF9hbW91bnRfdXNkIjpudWxsLCJtYXhfY2FsbHMiOm51bGwsInJhdGVfbGltaXRfcGVyX21pbiI6bnVsbH0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpjYWZcdTAwZTktXHVkODNkXHVkZTAwLVx1MDA3ZiIsImp0aSI6InZlY3Rvci1ub24tYXNjaWktMDAxMCIsInN1YiI6InRvb2w6cHJvY2Vzc19wYXlvdXQifQ.vJ-_39YKPi-QmzivhesTzV09f3tEMSwCzWJt0MFkTVUu2qRm5kAPYKTFV3hJUiv0j-v4Onp6Z336k0MOo2-UAQ"
+    },
+    {
+      "name": "unknown_claim_rejected",
+      "valid": false,
+      "description": "An extra top-level claim ('role') the schema does not define.",
+      "error_code": "MALFORMED_TOKEN",
+      "header": {
+        "alg": "EdDSA",
+        "typ": "JCT",
+        "kid": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+      },
+      "claims": {
+        "iss": "agent:requester-01",
+        "sub": "tool:process_payout",
+        "capabilities": [
+          "tool:process_payout"
+        ],
+        "constraints": {
+          "max_calls": null,
+          "max_amount_usd": null,
+          "rate_limit_per_min": null,
+          "allowed_params": {}
+        },
+        "iat": 1700000000,
+        "exp": 1700000030,
+        "jti": "vector-schema-0011",
+        "role": "admin"
+      },
+      "signing_input": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6e30sIm1heF9hbW91bnRfdXNkIjpudWxsLCJtYXhfY2FsbHMiOm51bGwsInJhdGVfbGltaXRfcGVyX21pbiI6bnVsbH0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJ2ZWN0b3Itc2NoZW1hLTAwMTEiLCJyb2xlIjoiYWRtaW4iLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6e30sIm1heF9hbW91bnRfdXNkIjpudWxsLCJtYXhfY2FsbHMiOm51bGwsInJhdGVfbGltaXRfcGVyX21pbiI6bnVsbH0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJ2ZWN0b3Itc2NoZW1hLTAwMTEiLCJyb2xlIjoiYWRtaW4iLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.f6PiBxcoc6hvBFzTFQR9GvWgU4ym01QV0BMBBolbT8h0h9Ufw6_AngCgZrWpDiSavKIbMnH_l3Nm40tJ-zW1DA"
+    },
+    {
+      "name": "unknown_constraint_rejected",
+      "valid": false,
+      "description": "An extra constraint field ('max_bytes') the schema does not define.",
+      "error_code": "MALFORMED_TOKEN",
+      "header": {
+        "alg": "EdDSA",
+        "typ": "JCT",
+        "kid": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+      },
+      "claims": {
+        "iss": "agent:requester-01",
+        "sub": "tool:process_payout",
+        "capabilities": [
+          "tool:process_payout"
+        ],
+        "constraints": {
+          "max_calls": null,
+          "max_amount_usd": null,
+          "rate_limit_per_min": null,
+          "allowed_params": {},
+          "max_bytes": 5
+        },
+        "iat": 1700000000,
+        "exp": 1700000030,
+        "jti": "vector-schema-0011"
+      },
+      "signing_input": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6e30sIm1heF9hbW91bnRfdXNkIjpudWxsLCJtYXhfYnl0ZXMiOjUsIm1heF9jYWxscyI6bnVsbCwicmF0ZV9saW1pdF9wZXJfbWluIjpudWxsfSwiZXhwIjoxNzAwMDAwMDMwLCJpYXQiOjE3MDAwMDAwMDAsImlzcyI6ImFnZW50OnJlcXVlc3Rlci0wMSIsImp0aSI6InZlY3Rvci1zY2hlbWEtMDAxMSIsInN1YiI6InRvb2w6cHJvY2Vzc19wYXlvdXQifQ",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6e30sIm1heF9hbW91bnRfdXNkIjpudWxsLCJtYXhfYnl0ZXMiOjUsIm1heF9jYWxscyI6bnVsbCwicmF0ZV9saW1pdF9wZXJfbWluIjpudWxsfSwiZXhwIjoxNzAwMDAwMDMwLCJpYXQiOjE3MDAwMDAwMDAsImlzcyI6ImFnZW50OnJlcXVlc3Rlci0wMSIsImp0aSI6InZlY3Rvci1zY2hlbWEtMDAxMSIsInN1YiI6InRvb2w6cHJvY2Vzc19wYXlvdXQifQ.eVMNezOtEdVHDgqhp-JinhOjQq82I27238PgnhXVmC3OxxKSI4MYsI_ae5FWdy2qSaCuNp_h0snOAyw_iUjeAg"
+    },
+    {
+      "name": "fractional_iat_rejected",
+      "valid": false,
+      "description": "iat is not an integer.",
+      "error_code": "MALFORMED_TOKEN",
+      "header": {
+        "alg": "EdDSA",
+        "typ": "JCT",
+        "kid": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+      },
+      "claims": {
+        "iss": "agent:requester-01",
+        "sub": "tool:process_payout",
+        "capabilities": [
+          "tool:process_payout"
+        ],
+        "constraints": {
+          "max_calls": null,
+          "max_amount_usd": null,
+          "rate_limit_per_min": null,
+          "allowed_params": {}
+        },
+        "iat": 1700000000.5,
+        "exp": 1700000030,
+        "jti": "vector-schema-0011"
+      },
+      "signing_input": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6e30sIm1heF9hbW91bnRfdXNkIjpudWxsLCJtYXhfY2FsbHMiOm51bGwsInJhdGVfbGltaXRfcGVyX21pbiI6bnVsbH0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLjUsImlzcyI6ImFnZW50OnJlcXVlc3Rlci0wMSIsImp0aSI6InZlY3Rvci1zY2hlbWEtMDAxMSIsInN1YiI6InRvb2w6cHJvY2Vzc19wYXlvdXQifQ",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6e30sIm1heF9hbW91bnRfdXNkIjpudWxsLCJtYXhfY2FsbHMiOm51bGwsInJhdGVfbGltaXRfcGVyX21pbiI6bnVsbH0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLjUsImlzcyI6ImFnZW50OnJlcXVlc3Rlci0wMSIsImp0aSI6InZlY3Rvci1zY2hlbWEtMDAxMSIsInN1YiI6InRvb2w6cHJvY2Vzc19wYXlvdXQifQ.aeKLr1oD9T2Ud-Xt8rANrDliwVmEzHjTRNigqWtNIm14qxURN0-ntuOqMFaa4spsp-ECKj0cTRyVEKf52WrJAA"
+    },
+    {
+      "name": "non_base64url_signature_rejected",
+      "valid": false,
+      "description": "minimal_valid with '*' appended to the signature segment. Decoders that silently drop characters outside the base64url alphabet would accept it; every SDK must reject it.",
+      "error_code": "MALFORMED_TOKEN",
+      "header": {
+        "alg": "EdDSA",
+        "typ": "JCT",
+        "kid": "A6EHv_POEL4dcN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbg"
+      },
+      "claims": {
+        "iss": "agent:requester-01",
+        "sub": "tool:process_payout",
+        "capabilities": [
+          "tool:process_payout"
+        ],
+        "constraints": {
+          "max_calls": null,
+          "max_amount_usd": null,
+          "rate_limit_per_min": null,
+          "allowed_params": {}
+        },
+        "iat": 1700000000,
+        "exp": 1700000030,
+        "jti": "vector-minimal-0001"
+      },
+      "signing_input": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6e30sIm1heF9hbW91bnRfdXNkIjpudWxsLCJtYXhfY2FsbHMiOm51bGwsInJhdGVfbGltaXRfcGVyX21pbiI6bnVsbH0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJ2ZWN0b3ItbWluaW1hbC0wMDAxIiwic3ViIjoidG9vbDpwcm9jZXNzX3BheW91dCJ9",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6e30sIm1heF9hbW91bnRfdXNkIjpudWxsLCJtYXhfY2FsbHMiOm51bGwsInJhdGVfbGltaXRfcGVyX21pbiI6bnVsbH0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJ2ZWN0b3ItbWluaW1hbC0wMDAxIiwic3ViIjoidG9vbDpwcm9jZXNzX3BheW91dCJ9.cMPDtITatxm9xlGHPGzkmW7z_nvgRSj30YuHX4lFdoGxYfXIJ0ysnuA1h-thaV7I8bEoNZoIUPUHDvFGtJboAQ*"
     }
   ],
   "temporal_test_cases": [

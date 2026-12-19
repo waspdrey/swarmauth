@@ -29,20 +29,48 @@ export function b64urlEncode(data) {
   return Buffer.from(data).toString("base64url");
 }
 
+const B64URL = /^[A-Za-z0-9_-]*$/;
+
+/** Strict unpadded base64url: characters outside the alphabet (including `=`)
+ * and impossible lengths throw instead of being silently dropped by Buffer. */
 export function b64urlDecode(text) {
-  const pad = text.length % 4 === 0 ? "" : "=".repeat(4 - (text.length % 4));
-  return Buffer.from(text + pad, "base64url");
+  if (typeof text !== "string" || !B64URL.test(text) || text.length % 4 === 1) {
+    throw new TypeError("not unpadded base64url");
+  }
+  return Buffer.from(text, "base64url");
 }
 
-function formatAmount(value) {
+/** Python `repr(float)`, which is what the reference SDK signs for
+ * `max_amount_usd`: `5.0`, `250.5`, `1e-05`, `1e+16`. */
+export function pythonFloatRepr(value) {
   if (!Number.isFinite(value)) fail("CONSTRAINT_VIOLATION", "max_amount_usd must be finite");
-  if (Number.isInteger(value)) return value.toFixed(1);
-  return JSON.stringify(value);
+  if (value === 0) return Object.is(value, -0) ? "-0.0" : "0.0";
+  const [mantissa, expText] = value.toExponential().split("e");
+  const exponent = Number(expText);
+  const sign = mantissa.startsWith("-") ? "-" : "";
+  const digits = mantissa.replace("-", "").replace(".", "");
+  if (exponent < -4 || exponent >= 16) {
+    const fraction = digits.length > 1 ? `${digits[0]}.${digits.slice(1)}` : digits;
+    return `${sign}${fraction}e${exponent < 0 ? "-" : "+"}${String(Math.abs(exponent)).padStart(2, "0")}`;
+  }
+  if (exponent < 0) return `${sign}0.${"0".repeat(-exponent - 1)}${digits}`;
+  const intLen = exponent + 1;
+  if (digits.length <= intLen) return `${sign}${digits}${"0".repeat(intLen - digits.length)}.0`;
+  return `${sign}${digits.slice(0, intLen)}.${digits.slice(intLen)}`;
+}
+
+const formatAmount = pythonFloatRepr;
+
+/** Python `json.dumps(..., ensure_ascii=True)` string encoding: every
+ * character outside printable ASCII is `\uXXXX`-escaped. */
+function encodeString(value) {
+  return JSON.stringify(value).replace(/[\u007f-\uffff]/g, (ch) => `\\u${ch.charCodeAt(0).toString(16).padStart(4, "0")}`);
 }
 
 function encode(value) {
   if (value === null) return "null";
-  if (typeof value === "string") return JSON.stringify(value);
+  if (typeof value === "boolean") return value ? "true" : "false";
+  if (typeof value === "string") return encodeString(value);
   if (typeof value === "number") {
     if (!Number.isFinite(value)) fail("MALFORMED_TOKEN", "non-finite number in claims");
     if (Number.isInteger(value)) return String(value);
@@ -51,7 +79,7 @@ function encode(value) {
   if (Array.isArray(value)) return `[${value.map(encode).join(",")}]`;
   if (typeof value === "object") {
     const keys = Object.keys(value).sort();
-    return `{${keys.map((key) => `${JSON.stringify(key)}:${encode(value[key])}`).join(",")}}`;
+    return `{${keys.map((key) => `${encodeString(key)}:${encode(value[key])}`).join(",")}}`;
   }
   fail("MALFORMED_TOKEN", "unsupported JSON value");
 }
@@ -117,16 +145,34 @@ function signToken(seed, claims) {
   return `${signingInput}.${b64urlEncode(signature)}`;
 }
 
+function validatedConstraints(constraints = {}) {
+  const error = constraintsError(constraints ?? {});
+  if (error) throw new TypeError(`Invalid constraints: ${error}`);
+  return emptyConstraints(constraints ?? {});
+}
+
+function requireRequestFields({ iss, sub, capabilities, dlg }) {
+  if (typeof iss !== "string" || !iss) throw new TypeError("iss must be a non-empty string");
+  if (sub !== undefined && (typeof sub !== "string" || !sub)) throw new TypeError("sub must be a non-empty string");
+  if (!Array.isArray(capabilities) || capabilities.length === 0 || !capabilities.every((c) => typeof c === "string" && c)) {
+    throw new TypeError("capabilities must be a non-empty array of non-empty strings");
+  }
+  if (dlg !== undefined && dlg !== null && (typeof dlg !== "string" || !dlg)) throw new TypeError("dlg must be a non-empty string");
+}
+
+/** Sign a token. `iat`, `exp` and `jti` exist only for conformance tooling
+ * that reproduces fixed test vectors; real callers leave them unset. */
 export function issue({ privateKey, iss, sub, capabilities, constraints, ttlSeconds = 10, dlg, iat, exp, jti }) {
   const seed = Buffer.from(privateKey);
   if (seed.length !== 32) throw new Error("privateKey must be a 32-byte Ed25519 seed");
   if (iat == null) requireTtl(ttlSeconds);
+  requireRequestFields({ iss, sub, capabilities, dlg });
   const now = iat ?? Math.floor(Date.now() / 1000);
   const claims = {
     iss,
     sub,
-    capabilities,
-    constraints: emptyConstraints(constraints),
+    capabilities: [...capabilities],
+    constraints: validatedConstraints(constraints),
     iat: now,
     exp: exp ?? now + ttlSeconds,
     jti: jti ?? b64urlEncode(randomBytes(16)),
@@ -144,7 +190,84 @@ function emptyConstraints(constraints = {}) {
   };
 }
 
+const CLAIM_NAMES = new Set(["iss", "sub", "capabilities", "constraints", "iat", "exp", "jti", "dlg", "prf"]);
+const CONSTRAINT_NAMES = new Set(["max_calls", "max_amount_usd", "rate_limit_per_min", "allowed_params"]);
+
+function isPlainObject(value) {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** True for plain JSON: null, booleans, strings, finite numbers, arrays and
+ * plain objects of them. */
+export function isJsonValue(value) {
+  if (value === null || typeof value === "string" || typeof value === "boolean") return true;
+  if (typeof value === "number") return Number.isFinite(value);
+  if (Array.isArray(value)) return value.every(isJsonValue);
+  if (typeof value === "object") {
+    const proto = Object.getPrototypeOf(value);
+    return (proto === Object.prototype || proto === null) && Object.values(value).every(isJsonValue);
+  }
+  return false;
+}
+
+/** Structural JSON equality that keeps JSON types apart (`true` never equals
+ * `1`, missing never equals `null`) and ignores object key order. Used for
+ * `allowed_params` pins, matching the reference SDK. */
+export function jsonValuesEqual(actual, expected) {
+  if (expected === null || typeof expected !== "object") return typeof actual === typeof expected && actual === expected;
+  if (Array.isArray(expected)) {
+    return Array.isArray(actual) && actual.length === expected.length && expected.every((item, i) => jsonValuesEqual(actual[i], item));
+  }
+  if (!isPlainObject(actual)) return false;
+  const keys = Object.keys(expected);
+  return Object.keys(actual).length === keys.length && keys.every((key) => Object.hasOwn(actual, key) && jsonValuesEqual(actual[key], expected[key]));
+}
+
+function limitError(name, value, kind) {
+  if (kind === "amount") {
+    if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return `${name} must be a finite, non-negative number`;
+  } else if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) {
+    return `${name} must be an integer >= 1`;
+  }
+  return null;
+}
+
+function constraintsError(c) {
+  if (!isPlainObject(c)) return "'constraints' must be a JSON object";
+  for (const key of Object.keys(c)) if (!CONSTRAINT_NAMES.has(key)) return `unknown constraint '${key}'`;
+  for (const [name, kind] of [["max_calls", "count"], ["max_amount_usd", "amount"], ["rate_limit_per_min", "count"]]) {
+    if (c[name] != null) {
+      const error = limitError(name, c[name], kind);
+      if (error) return error;
+    }
+  }
+  if (c.allowed_params != null && (!isPlainObject(c.allowed_params) || !isJsonValue(c.allowed_params))) {
+    return "'allowed_params' must be a JSON object";
+  }
+  return null;
+}
+
+function claimsError(claims) {
+  if (!isPlainObject(claims)) return "Token payload is not a JSON object";
+  for (const key of Object.keys(claims)) if (!CLAIM_NAMES.has(key)) return `unknown claim '${key}'`;
+  for (const key of ["iss", "sub", "jti"]) {
+    if (typeof claims[key] !== "string" || (key !== "jti" && !claims[key])) return `'${key}' must be a ${key === "jti" ? "" : "non-empty "}string`;
+  }
+  if (!Array.isArray(claims.capabilities) || claims.capabilities.length === 0 || !claims.capabilities.every((c) => typeof c === "string" && c)) {
+    return "'capabilities' must be a non-empty array of non-empty strings";
+  }
+  if (!Number.isSafeInteger(claims.iat) || !Number.isSafeInteger(claims.exp)) return "'iat'/'exp' must be integers";
+  for (const key of ["dlg", "prf"]) {
+    if (claims[key] !== undefined && (typeof claims[key] !== "string" || !claims[key])) return `'${key}' must be a non-empty string when present`;
+  }
+  return constraintsError(claims.constraints ?? {});
+}
+
+/** Decode a token WITHOUT verifying its signature, validating the claims
+ * schema (SPEC.md section 4 step 4): missing, extra and mistyped fields are
+ * rejected, exactly as the reference SDK rejects them. */
 export function parse(token) {
+  if (typeof token !== "string") fail("MALFORMED_TOKEN", "Token must be a string");
   const parts = token.split(".");
   if (parts.length !== 3) fail("MALFORMED_TOKEN", `Expected 3 dot-separated parts, got ${parts.length}`);
   let header;
@@ -152,13 +275,14 @@ export function parse(token) {
   try {
     header = JSON.parse(b64urlDecode(parts[0]).toString("utf8"));
     claims = JSON.parse(b64urlDecode(parts[1]).toString("utf8"));
+    b64urlDecode(parts[2]);
   } catch {
-    fail("MALFORMED_TOKEN", "Token header/payload is not valid base64url JSON");
+    fail("MALFORMED_TOKEN", "Token segments are not valid base64url JSON");
   }
-  if (header.typ !== TOKEN_TYPE || header.alg !== ALG) fail("MALFORMED_TOKEN", "Unsupported token header");
-  if (!claims.iss || !claims.sub || !Array.isArray(claims.capabilities) || claims.capabilities.length === 0) {
-    fail("MALFORMED_TOKEN", "Invalid claims schema");
-  }
+  if (!isPlainObject(header) || header.typ !== TOKEN_TYPE || header.alg !== ALG) fail("MALFORMED_TOKEN", "Unsupported token header");
+  const error = claimsError(claims);
+  if (error) fail("MALFORMED_TOKEN", `Invalid claims schema: ${error}`);
+  claims.constraints = emptyConstraints(claims.constraints ?? {});
   return { header, claims, signingInput: `${parts[0]}.${parts[1]}` };
 }
 
@@ -204,12 +328,20 @@ export function checkLifetime({ iat, exp, leewaySeconds = 2, now }) {
   if (now > exp + leewaySeconds) fail("TOKEN_EXPIRED", `Token expired at ${exp}`);
 }
 
+function resolveLeeway(options) {
+  const leeway = options.leewaySeconds ?? 2;
+  if (!Number.isInteger(leeway) || leeway < 0 || leeway > MAX_TTL_SECONDS) {
+    throw new RangeError(`leewaySeconds must be an integer from 0 to ${MAX_TTL_SECONDS}`);
+  }
+  return leeway;
+}
+
 function verifyCore(token, options, holder) {
   const { header, claims, signingInput } = parse(token);
   const signature = b64urlDecode(token.split(".")[2]);
   verifyKidAndSignature(header, claims, signingInput, signature, { ...options, holder });
   const now = options.now ?? Math.floor(Date.now() / 1000);
-  checkLifetime({ iat: claims.iat, exp: claims.exp, leewaySeconds: options.leewaySeconds ?? 2, now });
+  checkLifetime({ iat: claims.iat, exp: claims.exp, leewaySeconds: resolveLeeway(options), now });
   if (options.revocationStore?.isRevoked(claims.jti)) fail("TOKEN_REVOKED", `Token '${claims.jti}' has been revoked`);
   return claims;
 }
@@ -246,14 +378,16 @@ function assertAttenuated(parent, child) {
       fail("DELEGATION_VIOLATION", `Attenuated ${name} widens the parent limit`);
     }
   }
+  const childPins = childConstraints.allowed_params ?? {};
   for (const [key, expected] of Object.entries(parentConstraints.allowed_params ?? {})) {
-    if ((childConstraints.allowed_params ?? {})[key] !== expected) {
+    if (!Object.hasOwn(childPins, key) || !jsonValuesEqual(childPins[key], expected)) {
       fail("DELEGATION_VIOLATION", `Attenuated token drops or changes pinned parameter '${key}'`);
     }
   }
 }
 
 export function verify(token, options = {}) {
+  resolveLeeway(options);
   const preview = parse(token).claims;
   if (preview.prf && !options.registry) {
     fail("DELEGATION_VIOLATION", "Delegated tokens require a key registry containing the root issuer and the delegate");
@@ -275,23 +409,32 @@ export function verify(token, options = {}) {
   return claims;
 }
 
-export function attenuate({ privateKey, parent, iss, capabilities, constraints, ttlSeconds = 10 }) {
+/** Mint one narrower child of `parent` (SPEC.md section 12). With a
+ * `revocationStore`, a revoked parent is refused, and a store that can
+ * `link` records the child so revoking the parent's tree revokes it. */
+export function attenuate({ privateKey, parent, iss, capabilities, constraints, ttlSeconds = 10, revocationStore }) {
   requireTtl(ttlSeconds);
+  requireRequestFields({ iss, capabilities });
   const parentClaims = parse(parent).claims;
   const now = Math.floor(Date.now() / 1000);
   checkLifetime({ iat: parentClaims.iat, exp: parentClaims.exp, leewaySeconds: 0, now });
+  if (revocationStore?.isRevoked(parentClaims.jti)) fail("TOKEN_REVOKED", `Parent token '${parentClaims.jti}' has been revoked`);
   const child = {
     iss,
     sub: parentClaims.sub,
-    capabilities,
-    constraints: emptyConstraints(constraints),
+    capabilities: [...capabilities],
+    constraints: validatedConstraints(constraints),
     iat: now,
     exp: now + ttlSeconds,
     jti: b64urlEncode(randomBytes(16)),
     prf: parent,
   };
   assertAttenuated(parentClaims, child);
-  return signToken(Buffer.from(privateKey), child);
+  const token = signToken(Buffer.from(privateKey), child);
+  if (typeof revocationStore?.link === "function") {
+    revocationStore.link(parentClaims.jti, child.jti, { childExpiresAt: child.exp });
+  }
+  return token;
 }
 
 export class KeyRegistry {
@@ -316,6 +459,26 @@ export class KeyRegistry {
     this.holders.set(iss, [key, ...existing]);
   }
 
+  /** Stop trusting one root key for `iss` immediately. */
+  revoke(iss, publicKey) {
+    removeKey(this.roots, iss, publicKey);
+  }
+
+  /** Stop trusting one holder key for `iss` immediately. */
+  revokeHolder(iss, publicKey) {
+    removeKey(this.holders, iss, publicKey);
+  }
+
+  /** Stop trusting every root and holder key for `iss`. */
+  revokeIssuer(iss) {
+    this.roots.delete(iss);
+    this.holders.delete(iss);
+  }
+
+  isKnown(iss) {
+    return (this.roots.get(iss)?.length ?? 0) > 0;
+  }
+
   keysFor(iss) {
     const keys = this.roots.get(iss);
     if (!keys?.length) fail("UNKNOWN_ISSUER", `No trusted key registered for issuer '${iss}'`);
@@ -327,6 +490,13 @@ export class KeyRegistry {
     if (!keys?.length) fail("UNKNOWN_ISSUER", `No holder key registered for delegate '${iss}'`);
     return keys;
   }
+}
+
+function removeKey(map, iss, publicKey) {
+  const key = Buffer.from(publicKey);
+  const remaining = (map.get(iss) ?? []).filter((item) => !item.equals(key));
+  if (remaining.length) map.set(iss, remaining);
+  else map.delete(iss);
 }
 
 export class Grant {
@@ -344,6 +514,14 @@ export class Grant {
     if (!Number.isInteger(this.maxTtlSeconds) || this.maxTtlSeconds <= 0 || this.maxTtlSeconds > MAX_TTL_SECONDS) {
       throw new Error(`maxTtlSeconds must be an integer from 1 to ${MAX_TTL_SECONDS}`);
     }
+    for (const [name, value, kind] of [["maxCalls", this.maxCalls, "count"], ["maxAmountUsd", this.maxAmountUsd, "amount"], ["rateLimitPerMin", this.rateLimitPerMin, "count"]]) {
+      if (value != null) {
+        const error = limitError(name, value, kind);
+        if (error) throw new RangeError(error);
+      }
+    }
+    if (!this.delegates.every((d) => typeof d === "string" && d)) throw new TypeError("delegates must be non-empty strings");
+    if (!isPlainObject(this.pinnedParams) || !isJsonValue(this.pinnedParams)) throw new TypeError("pinnedParams must be a plain object of JSON values");
   }
 }
 
@@ -375,13 +553,89 @@ function grantDenies(grant, { capabilities, constraints, ttlSeconds, dlg }) {
   if (limitIsWider(constraints.max_calls, grant.maxCalls)) return "max_calls exceeds the grant ceiling";
   if (limitIsWider(constraints.max_amount_usd, grant.maxAmountUsd)) return "max_amount_usd exceeds the grant ceiling";
   if (limitIsWider(constraints.rate_limit_per_min, grant.rateLimitPerMin)) return "rate_limit_per_min exceeds the grant ceiling";
+  const pins = constraints.allowed_params ?? {};
   for (const [key, expected] of Object.entries(grant.pinnedParams)) {
-    if ((constraints.allowed_params ?? {})[key] !== expected) return `Issued token does not pin '${key}'`;
+    if (!Object.hasOwn(pins, key) || !jsonValuesEqual(pins[key], expected)) return `Issued token does not pin '${key}'`;
   }
   if (dlg != null && !grant.delegates.includes(dlg)) return `Grant does not allow delegation to '${dlg}'`;
   return null;
 }
 
+/** Kept past `exp` so a call accepted at the leeway boundary still sees its
+ * usage record. */
+const USAGE_RETENTION_AFTER_EXP_SECONDS = 3;
+
+/** Process-local usage tracker keyed by `jti`, matching the reference SDK's
+ * `UsageTracker`. Every limit is checked before anything is recorded, so a
+ * denied call changes nothing. Implement the same two methods over a shared
+ * store when more than one process verifies the same tokens. */
+export class UsageTracker {
+  constructor({ now } = {}) {
+    this.usage = new Map();
+    this.now = now ?? (() => Date.now() / 1000);
+  }
+
+  checkAndRecord(claims, amount = 0) {
+    this.checkAndRecordChain([claims], amount);
+  }
+
+  /** For a delegated token pass `[parent, child]`: all children of one parent
+   * share the parent's `jti`, so a delegate cannot mint siblings to multiply
+   * the parent's call, budget or rate allowance. */
+  checkAndRecordChain(chain, amount = 0) {
+    if (!chain.length) throw new RangeError("chain must contain at least one token");
+    if (new Set(chain.map((claims) => claims.jti)).size !== chain.length) {
+      fail("CONSTRAINT_VIOLATION", "Delegation token IDs must be distinct");
+    }
+    const spend = validatedAmount(amount);
+    const now = this.now();
+    for (const claims of chain) {
+      if (now >= claims.exp + USAGE_RETENTION_AFTER_EXP_SECONDS) fail("TOKEN_EXPIRED", `Token ${claims.jti} expired before its usage could be recorded`);
+    }
+    for (const [jti, record] of this.usage) if (record.expiresAt <= now) this.usage.delete(jti);
+    const pending = [];
+    for (const claims of chain) {
+      const record = this.usage.get(claims.jti) ?? { calls: 0, spent: 0, timestamps: [], expiresAt: 0 };
+      const recent = record.timestamps.filter((t) => t >= now - 60);
+      const c = claims.constraints ?? {};
+      if (c.max_calls != null && record.calls + 1 > c.max_calls) {
+        fail("CONSTRAINT_VIOLATION", `Token ${claims.jti} already used ${record.calls}/${c.max_calls} calls`);
+      }
+      if (c.max_amount_usd != null && record.spent + spend > c.max_amount_usd) {
+        fail("CONSTRAINT_VIOLATION", `Amount ${spend} would exceed the remaining budget of ${c.max_amount_usd - record.spent}`);
+      }
+      if (c.rate_limit_per_min != null && recent.length + 1 > c.rate_limit_per_min) {
+        fail("CONSTRAINT_VIOLATION", `Rate limit exceeded: ${recent.length}/${c.rate_limit_per_min} calls in last 60s`);
+      }
+      pending.push([claims, record, recent]);
+    }
+    for (const [claims, record, recent] of pending) {
+      record.calls += 1;
+      record.spent += spend;
+      record.timestamps = [...recent, now];
+      record.expiresAt = Math.max(record.expiresAt, claims.exp + USAGE_RETENTION_AFTER_EXP_SECONDS);
+      this.usage.set(claims.jti, record);
+    }
+  }
+}
+
+/** A finite, non-negative number; NaN, Infinity, negatives, booleans and
+ * strings would each corrupt or bypass a budget. */
+export function validatedAmount(amount) {
+  if (typeof amount !== "number" || !Number.isFinite(amount) || amount < 0) {
+    fail("CONSTRAINT_VIOLATION", `Amount ${String(amount)} is not a finite, non-negative number`);
+  }
+  return amount;
+}
+
+function statefulLimits(claims) {
+  return ["max_calls", "max_amount_usd", "rate_limit_per_min"].filter((name) => claims.constraints?.[name] != null);
+}
+
+/** Verify a token and enforce everything it declares before a tool runs.
+ * Fails closed: pinned params with no `params`, a budget with no `amount`,
+ * and stateful limits with no `tracker` are all rejected. A delegated call
+ * is charged against the parent's allowance too. */
 export function verifyAndCheck(token, options = {}) {
   const claims = verify(token, options);
   if (options.requiredCapability && !capabilityCovered(options.requiredCapability, claims.capabilities)) {
@@ -390,16 +644,34 @@ export function verifyAndCheck(token, options = {}) {
   const allowed = claims.constraints?.allowed_params ?? {};
   if (options.params) {
     for (const [key, expected] of Object.entries(allowed)) {
-      if (options.params[key] !== expected) {
+      if (!Object.hasOwn(options.params, key) || !jsonValuesEqual(options.params[key], expected)) {
         fail("CONSTRAINT_VIOLATION", `Parameter '${key}' does not match required value`);
       }
     }
+  } else if (Object.keys(allowed).length) {
+    fail("CONSTRAINT_VIOLATION", "Token pins parameters but no call params were supplied to check them against");
   }
-  const stateful = ["max_calls", "max_amount_usd", "rate_limit_per_min"].filter((name) => claims.constraints?.[name] != null);
-  if (stateful.length && !options.tracker) {
-    fail("CONSTRAINT_VIOLATION", `Token declares ${stateful.join(", ")} but no usage tracker was provided`);
+  const parent = claims.prf ? parse(claims.prf).claims : null;
+  const own = statefulLimits(claims);
+  const inherited = parent ? statefulLimits(parent) : [];
+  if ((own.length || inherited.length) && !options.tracker) {
+    fail("CONSTRAINT_VIOLATION", `Token declares ${(own.length ? own : inherited).join(", ")} but no usage tracker was provided`);
   }
-  options.tracker?.checkAndRecord(claims, options.amount ?? 0);
+  const budgeted = claims.constraints?.max_amount_usd != null || parent?.constraints?.max_amount_usd != null;
+  if (budgeted && options.amount == null) {
+    fail("CONSTRAINT_VIOLATION", "Token declares max_amount_usd but the call supplied no amount");
+  }
+  const amount = options.amount == null ? 0 : validatedAmount(options.amount);
+  if (options.tracker) {
+    if (parent && inherited.length) {
+      if (typeof options.tracker.checkAndRecordChain !== "function") {
+        fail("CONSTRAINT_VIOLATION", "The parent token has stateful limits; the tracker must support checkAndRecordChain");
+      }
+      options.tracker.checkAndRecordChain([parent, claims], amount);
+    } else {
+      options.tracker.checkAndRecord(claims, amount);
+    }
+  }
   return claims;
 }
 
@@ -422,13 +694,108 @@ export function guard(fn, options) {
     verifyAndCheck(token, {
       publicKey: options.publicKey,
       registry: options.registry,
+      revocationStore: options.revocationStore,
+      leewaySeconds: options.leewaySeconds,
       audience,
       requiredCapability: options.capability,
       params,
       tracker: options.tracker,
-      amount: options.amountArg ? params[options.amountArg] : 0,
+      amount: options.amountArg ? params[options.amountArg] : undefined,
       now: options.now,
     });
     return fn(params);
   };
+}
+
+/** Process-local revocation store with automatic expiry, matching the
+ * reference SDK's `InMemoryRevocationStore` (SPEC.md section 9). */
+export class InMemoryRevocationStore {
+  constructor({ now } = {}) {
+    this.revoked = new Map();
+    this.now = now ?? (() => Date.now() / 1000);
+  }
+
+  purgeExpired(now) {
+    for (const [jti, expiresAt] of this.revoked) if (expiresAt <= now) this.revoked.delete(jti);
+  }
+
+  markRevoked(jti, expiresAt, now) {
+    if (expiresAt <= now) return;
+    this.revoked.set(jti, Math.max(expiresAt, this.revoked.get(jti) ?? 0));
+  }
+
+  /** Revoke `jti` until its signed Unix expiry time (seconds). */
+  revoke(jti, { expiresAt }) {
+    const now = this.now();
+    this.purgeExpired(now);
+    this.markRevoked(jti, expiresAt, now);
+  }
+
+  isRevoked(jti) {
+    this.purgeExpired(this.now());
+    return this.revoked.has(jti);
+  }
+}
+
+/** Tracks delegation ancestry so `revokeTree` revokes a token and every
+ * child linked to it. A child linked after its parent was revoked is
+ * revoked immediately. */
+export class InMemoryDelegationRevocationStore extends InMemoryRevocationStore {
+  constructor(options) {
+    super(options);
+    this.children = new Map();
+  }
+
+  purgeExpired(now) {
+    super.purgeExpired(now);
+    for (const [parentJti, kids] of this.children) {
+      for (const [childJti, expiresAt] of kids) if (expiresAt <= now) kids.delete(childJti);
+      if (!kids.size) this.children.delete(parentJti);
+    }
+  }
+
+  link(parentJti, childJti, { childExpiresAt }) {
+    const now = this.now();
+    this.purgeExpired(now);
+    if (childExpiresAt <= now) return;
+    const kids = this.children.get(parentJti) ?? new Map();
+    kids.set(childJti, Math.max(childExpiresAt, kids.get(childJti) ?? 0));
+    this.children.set(parentJti, kids);
+    if (this.revoked.has(parentJti)) this.revokeTree(childJti, { expiresAt: childExpiresAt });
+  }
+
+  revokeTree(jti, { expiresAt }) {
+    const now = this.now();
+    this.purgeExpired(now);
+    const pending = [[jti, expiresAt]];
+    const seen = new Set();
+    while (pending.length) {
+      const [current, currentExpiry] = pending.pop();
+      if (seen.has(current)) continue;
+      seen.add(current);
+      this.markRevoked(current, currentExpiry, now);
+      for (const child of this.children.get(current) ?? []) pending.push(child);
+    }
+  }
+}
+
+/** Signs tokens with one Ed25519 seed, refusing anything outside `policy`
+ * when one is given (the reference SDK's `TokenIssuer`). */
+export class TokenIssuer {
+  constructor({ privateKey, policy } = {}) {
+    if (Buffer.from(privateKey ?? []).length !== 32) throw new Error("privateKey must be a 32-byte Ed25519 seed");
+    this.privateKey = Buffer.from(privateKey);
+    this.policy = policy ?? null;
+  }
+
+  issue({ iss, sub, capabilities, constraints = {}, ttlSeconds = 10, dlg }) {
+    this.policy?.check({ iss, sub, capabilities, constraints, ttlSeconds, dlg });
+    return issue({ privateKey: this.privateKey, iss, sub, capabilities, constraints, ttlSeconds, dlg });
+  }
+
+  attenuate(parent, { iss, capabilities, constraints = {}, ttlSeconds = 10, revocationStore }) {
+    const { sub } = parse(parent).claims;
+    this.policy?.check({ iss, sub, capabilities, constraints, ttlSeconds });
+    return attenuate({ privateKey: this.privateKey, parent, iss, capabilities, constraints, ttlSeconds, revocationStore });
+  }
 }

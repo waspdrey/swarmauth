@@ -33,7 +33,7 @@ import time
 from pathlib import Path
 
 from swarmauth.crypto import KeyPair, b64url_encode
-from swarmauth.exceptions import DelegationError, InvalidSignatureError
+from swarmauth.exceptions import DelegationError, InvalidSignatureError, MalformedTokenError
 from swarmauth.registry import KeyRegistry
 from swarmauth.token import ALG, TOKEN_TYPE, CapabilityClaims, CapabilityToken, Constraints, _canonical_json, claims_wire_dict
 
@@ -363,6 +363,130 @@ def main() -> None:
             "delegate_public_key_hex": delegate.public_bytes.hex(),
         }
     )
+
+    # -- valid: byte-parity cases every SDK must sign identically --------------
+    # A whole-number float amount (Python signs 1000.0, not 1000), non-ASCII
+    # and non-BMP text (ensure_ascii escapes each UTF-16 surrogate half), and
+    # a boolean pin. Each SDK must reproduce `token` byte for byte from
+    # `header` + `claims` with the fixed seed, since Ed25519 is deterministic.
+    parity_cases = [
+        (
+            "whole_number_amount_signs_as_float",
+            "max_amount_usd 1000 is a Python float and is signed as 1000.0. "
+            "An SDK that writes 1000 produces different bytes and a different signature.",
+            CapabilityClaims(
+                iss="agent:requester-01",
+                sub="tool:process_payout",
+                capabilities=["tool:process_payout"],
+                constraints=Constraints(max_amount_usd=1000),
+                iat=FIXED_IAT,
+                exp=FIXED_IAT + 30,
+                jti="vector-whole-amount-0009",
+            ),
+        ),
+        (
+            "non_ascii_text_and_boolean_pin",
+            "iss contains a Latin-1 letter, an emoji (two UTF-16 surrogates) and DEL; allowed_params pins a "
+            "boolean and a non-ASCII string. Canonical JSON escapes every non-printable-ASCII UTF-16 code unit as \\uXXXX.",
+            CapabilityClaims(
+                iss="agent:caf\u00e9-\U0001F600-\x7f",
+                sub="tool:process_payout",
+                capabilities=["tool:process_payout"],
+                constraints=Constraints(allowed_params={"dry_run": True, "memo": "na\u00efve \u2028 \U0001F4B8"}),
+                iat=FIXED_IAT,
+                exp=FIXED_IAT + 30,
+                jti="vector-non-ascii-0010",
+            ),
+        ),
+    ]
+    for name, description, claims in parity_cases:
+        token, header, signing_input = _build_token(keypair, claims)
+        _self_check_wire_format(keypair, token)
+        _verify_at(FIXED_IAT + 10, token, issuer_public_key=keypair.public_bytes)
+        vectors.append(
+            {
+                "name": name,
+                "valid": True,
+                "description": description,
+                "header": header,
+                "claims": claims_wire_dict(claims),
+                "signing_input": signing_input,
+                "token": token,
+            }
+        )
+
+    # -- invalid: payloads outside the claims schema (SPEC.md section 4 step 4)
+    # Signed correctly by the trusted issuer, so only schema validation can
+    # reject them. Every SDK must, with MALFORMED_TOKEN.
+    def _raw_token(payload: dict) -> tuple[str, dict, str]:
+        header = {"alg": ALG, "typ": TOKEN_TYPE, "kid": keypair.public_key_id}
+        signing_input = f"{b64url_encode(_canonical_json(header))}.{b64url_encode(_canonical_json(payload))}"
+        signature = b64url_encode(keypair.sign(signing_input.encode("ascii")))
+        return f"{signing_input}.{signature}", header, signing_input
+
+    base_payload = claims_wire_dict(
+        CapabilityClaims(
+            iss="agent:requester-01",
+            sub="tool:process_payout",
+            capabilities=["tool:process_payout"],
+            iat=FIXED_IAT,
+            exp=FIXED_IAT + 30,
+            jti="vector-schema-0011",
+        )
+    )
+    schema_cases = [
+        (
+            "unknown_claim_rejected",
+            "An extra top-level claim ('role') the schema does not define.",
+            {**base_payload, "role": "admin"},
+        ),
+        (
+            "unknown_constraint_rejected",
+            "An extra constraint field ('max_bytes') the schema does not define.",
+            {**base_payload, "constraints": {**base_payload["constraints"], "max_bytes": 5}},
+        ),
+        ("fractional_iat_rejected", "iat is not an integer.", {**base_payload, "iat": FIXED_IAT + 0.5}),
+    ]
+    for name, description, payload in schema_cases:
+        token, header, signing_input = _raw_token(payload)
+        try:
+            CapabilityToken.parse(token)
+            raise AssertionError(f"expected {name} to be malformed")
+        except MalformedTokenError as exc:
+            assert exc.code == "MALFORMED_TOKEN"
+        vectors.append(
+            {
+                "name": name,
+                "valid": False,
+                "description": description,
+                "error_code": "MALFORMED_TOKEN",
+                "header": header,
+                "claims": payload,
+                "signing_input": signing_input,
+                "token": token,
+            }
+        )
+
+    minimal = next(vector for vector in vectors if vector["name"] == "minimal_valid")
+    head_b64, body_b64, sig_b64 = minimal["token"].split(".")
+    vectors.append(
+        {
+            "name": "non_base64url_signature_rejected",
+            "valid": False,
+            "description": "minimal_valid with '*' appended to the signature segment. Decoders that silently drop "
+            "characters outside the base64url alphabet would accept it; every SDK must reject it.",
+            "error_code": "MALFORMED_TOKEN",
+            "header": minimal["header"],
+            "claims": minimal["claims"],
+            "signing_input": minimal["signing_input"],
+            "token": f"{head_b64}.{body_b64}.{sig_b64}*",
+        }
+    )
+    try:
+        CapabilityToken.parse(vectors[-1]["token"])
+        raise AssertionError("expected a non-base64url signature to be malformed")
+    except MalformedTokenError:
+        pass
 
     # -- temporal test cases: pure data, no signed token -----------------------
     # `vectors` above prove signature/canonicalization correctness but, since

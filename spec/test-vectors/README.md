@@ -89,6 +89,19 @@ and that delegate key registered as a **holder** key for `delegate_iss`
 `INVALID_SIGNATURE` even though the signature was produced by the trusted
 issuer key.
 
+`whole_number_amount_signs_as_float` and `non_ascii_text_and_boolean_pin`
+check byte parity in issuance: `max_amount_usd` is a float on the wire
+(`1000.0`, Python's `repr`), and every character outside printable ASCII
+is escaped per UTF-16 code unit (an emoji becomes two `\uXXXX` surrogate
+escapes). A JSON parser in a language without a separate float type reads
+`1000.0` back as `1000`, so rebuild that vector from typed claims, not from
+the parsed JSON text.
+
+`unknown_claim_rejected`, `unknown_constraint_rejected`,
+`fractional_iat_rejected` and `non_base64url_signature_rejected` are signed
+correctly by the trusted issuer, so only schema validation (§4 step 4) or a
+strict base64url decoder can reject them. All must fail `MALFORMED_TOKEN`.
+
 ## Regenerating
 
 Only the reference Python SDK's maintainers should regenerate this file —

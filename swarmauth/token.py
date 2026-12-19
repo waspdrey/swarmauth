@@ -318,6 +318,12 @@ class CapabilityToken:
             payload = json.loads(b64url_decode(payload_b64))
         except (ValueError, UnicodeDecodeError) as exc:
             raise MalformedTokenError("Token header/payload is not valid base64url JSON") from exc
+        try:
+            b64url_decode(sig_b64)
+        except ValueError as exc:
+            raise MalformedTokenError("Token signature is not valid base64url") from exc
+        if not isinstance(header, dict):
+            raise MalformedTokenError("Token header is not a JSON object")
 
         if header.get("typ") != TOKEN_TYPE or header.get("alg") != ALG:
             raise MalformedTokenError(f"Unsupported token header: {header}")
