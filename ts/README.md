@@ -12,12 +12,14 @@ required.
 
 ## Status
 
-Early. This is the core protocol only -- issue, verify, parse, capability
-and parameter checks -- validated byte-for-byte against the same
-[`spec/test-vectors/vectors.json`](../spec/test-vectors/) the Python SDK
+Early. This is the core protocol -- issue, verify, parse, capability and
+parameter checks, single-hop delegation verification, and token revocation
+with cascading (descendant) revocation -- validated byte-for-byte against the
+same [`spec/test-vectors/vectors.json`](../spec/test-vectors/) the Python SDK
 enforces itself against (`npm test`). **Not yet ported from the Python
-SDK:** `KeyRegistry` (multi-issuer trust + key rotation), `RevocationStore`,
-distributed usage tracking, and framework adapters. Contributions welcome;
+SDK:** `attenuate` (minting a delegated token), `KeyRegistry` key rotation
+and key revocation, a shared (Redis) revocation store, distributed usage
+tracking, and framework adapters. Contributions welcome;
 match the Python SDK's shape (`swarmauth/registry.py`,
 `swarmauth/revocation.py`) rather than inventing a different API surface for
 the same concept.
@@ -61,6 +63,55 @@ checkCapability(claims, "tool:process_payout"); // throws CapabilityViolationErr
 everything else (`parse`, `checkCapability`, `checkParams`) is synchronous,
 matching which operations touch the crypto layer in the Python SDK.
 
+## Revocation
+
+Pass a `revocationStore` to `verify` to reject a specific token before its
+expiry (SPEC.md §9). It is checked only after the signature and lifetime
+checks pass. For a delegated token, the parent's `jti` is checked too, so
+revoking a parent rejects every token attenuated from it.
+
+```typescript
+import { InMemoryRevocationStore, parse, verify } from "@swarmauth/core";
+
+const revocations = new InMemoryRevocationStore();
+const { jti, exp } = parse(token).claims;
+revocations.revoke(jti, { expiresAt: exp }); // forgotten automatically after exp
+
+await verify(token, { issuerPublicKey: toolKeys.publicBytes, revocationStore: revocations });
+// throws TokenRevokedError
+```
+
+### Cascading revocation
+
+`InMemoryDelegationRevocationStore` (same name and shape as in the Python SDK)
+also records parent/child links, so revoking one authorization revokes every
+registered descendant at any depth -- for example an agent session, the
+delegable token it was given, and every token attenuated from that.
+
+```typescript
+import { InMemoryDelegationRevocationStore, parse, verify } from "@swarmauth/core";
+
+const revocations = new InMemoryDelegationRevocationStore();
+
+// Register each link when the child is minted or first seen.
+const parentClaims = parse(parentToken).claims;
+const childClaims = parse(childToken).claims;
+revocations.link("session-42", parentClaims.jti, { childExpiresAt: parentClaims.exp });
+revocations.link(parentClaims.jti, childClaims.jti, { childExpiresAt: childClaims.exp });
+
+// Revoke the session and everything derived from it.
+revocations.revokeTree("session-42", { expiresAt: parentClaims.exp });
+
+await verify(childToken, { registry, revocationStore: revocations });
+// throws TokenRevokedError
+```
+
+`revoke` on this store still revokes only the one `jti`. A child linked after
+its ancestor was revoked is revoked immediately. Both stores are
+process-local; for several verifier processes, implement the
+`RevocationStore` interface over shared storage. Its methods may return
+Promises, and `verify` awaits them.
+
 ## A note on interop with the Python SDK's `KeyPair`
 
 `KeyPair.fromPrivateBytes(seed)` accepts the same raw 32-byte Ed25519 seed
@@ -98,4 +149,6 @@ npm test
 Runs [`test/vectors.test.ts`](test/vectors.test.ts) against
 `spec/test-vectors/vectors.json` using Node's built-in test runner (no
 test-framework dependency either) -- including the temporal/leeway boundary
-cases, using `node:test`'s built-in `Date` mocking rather than real sleeps.
+cases, using `node:test`'s built-in `Date` mocking rather than real sleeps --
+and [`test/revocation.test.ts`](test/revocation.test.ts) for the revocation
+stores and their use in `verify`.
