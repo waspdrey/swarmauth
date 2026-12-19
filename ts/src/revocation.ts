@@ -20,6 +20,14 @@ export interface RevocationStore {
   isRevoked(jti: string): boolean | Promise<boolean>;
 }
 
+/** A `RevocationStore` that also records delegation ancestry, so revoking a
+ * parent can revoke every child linked to it (SPEC.md §9). `attenuate` links
+ * each child it mints when given such a store. */
+export interface DelegationRevocationStore extends RevocationStore {
+  link(parentJti: string, childJti: string, options: { childExpiresAt: number }): void | Promise<void>;
+  revokeTree(jti: string, options: { expiresAt: number }): void | Promise<void>;
+}
+
 function nowSeconds(): number {
   return Date.now() / 1000;
 }
@@ -62,7 +70,7 @@ export class InMemoryRevocationStore implements RevocationStore {
  * Register each parent/child pair with `link` when the child is minted or
  * first seen, then call `revokeTree` to revoke a token and everything
  * derived from it, at any depth. `revoke` still revokes only the one `jti`. */
-export class InMemoryDelegationRevocationStore extends InMemoryRevocationStore {
+export class InMemoryDelegationRevocationStore extends InMemoryRevocationStore implements DelegationRevocationStore {
   private readonly children = new Map<string, Map<string, number>>();
 
   protected override purgeExpired(now: number): void {
