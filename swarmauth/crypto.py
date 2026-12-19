@@ -25,7 +25,20 @@ def b64url_encode(data: bytes) -> str:
     return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
 
+_B64URL_ALPHABET = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_")
+
+
 def b64url_decode(data: str) -> bytes:
+    """Decode unpadded base64url strictly.
+
+    `base64.urlsafe_b64decode` silently discards characters outside the
+    alphabet, so ``"a.b"`` and ``"ab"`` would decode identically. Every
+    SwarmAuth SDK rejects such input instead: anything other than the
+    base64url alphabet (including ``=`` padding), and a length no encoder
+    can produce, raises ValueError.
+    """
+    if not isinstance(data, str) or not _B64URL_ALPHABET.issuperset(data) or len(data) % 4 == 1:
+        raise ValueError("not unpadded base64url")
     padding = "=" * (-len(data) % 4)
     return base64.urlsafe_b64decode(data + padding)
 

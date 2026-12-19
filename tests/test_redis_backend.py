@@ -194,3 +194,40 @@ def test_revocation_store_is_shared_across_independent_clients(redis_client, fak
 
     other_store = RedisRevocationStore(_second_client(fake_server))
     assert other_store.is_revoked("jti-1") is True
+
+
+def _delegated_chain(parent_constraints, child_constraints, *, siblings=2):
+    root = KeyPair.generate()
+    worker = KeyPair.generate()
+    parent = CapabilityToken.issue(
+        issuer_keypair=root, iss="agent:root", sub="tool:x", capabilities=["tool:x"],
+        constraints=parent_constraints, ttl_seconds=30, dlg="agent:worker",
+    )
+    parent_claims = CapabilityToken.parse(parent)[1]
+    children = []
+    for _ in range(siblings):
+        child = CapabilityToken.attenuate(
+            issuer_keypair=worker, parent=parent, iss="agent:worker", capabilities=["tool:x"],
+            constraints=child_constraints,
+        )
+        children.append(CapabilityToken.parse(child)[1])
+    return parent_claims, children
+
+
+def test_chain_siblings_share_the_parent_allowance(redis_client):
+    tracker = RedisUsageTracker(redis_client)
+    parent, (first, second) = _delegated_chain(Constraints(max_calls=1), Constraints(max_calls=1))
+    tracker.check_and_record_chain([parent, first])
+    with pytest.raises(ConstraintViolationError):
+        tracker.check_and_record_chain([parent, second])
+
+
+def test_chain_denial_changes_no_counter(redis_client):
+    tracker = RedisUsageTracker(redis_client)
+    parent, (first, second) = _delegated_chain(Constraints(max_calls=2), Constraints(max_calls=1))
+    tracker.check_and_record_chain([parent, first])
+    with pytest.raises(ConstraintViolationError):
+        tracker.check_and_record_chain([parent, first])  # child exhausted: parent stays at 1
+    tracker.check_and_record_chain([parent, second])
+    with pytest.raises(ConstraintViolationError):
+        tracker.check_and_record_chain([parent, second])

@@ -15,11 +15,11 @@ import threading
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterator, Mapping, Optional, TypeVar
+from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, TypeVar
 
 from swarmauth.crypto import KeyPair
 from swarmauth.events import AuthorizationDecision, DecisionSink
-from swarmauth.exceptions import CapabilityViolationError, ConstraintViolationError
+from swarmauth.exceptions import CapabilityViolationError, ConstraintViolationError, TokenExpiredError
 from swarmauth.policy import IssuerPolicy
 from swarmauth.registry import KeyRegistry
 from swarmauth.revocation import InMemoryDelegationRevocationStore, RevocationStore
@@ -99,6 +99,10 @@ def _validated_amount(amount: Any) -> float:
     constraint.
     """
     try:
+        if isinstance(amount, bool):
+            # bool is an int subclass, so float(True) == 1.0 would quietly
+            # charge a budget for a flag argument.
+            raise TypeError("boolean amount")
         parsed = float(amount)
     except (TypeError, ValueError) as exc:
         raise ConstraintViolationError(
@@ -221,15 +225,13 @@ class UsageTracker:
     Keyed by `jti`. This is process-local and non-durable, which fits
     SwarmAuth's <=30s token lifetime -- a token can't outlive the process
     worth tracking it against. For a distributed deployment, back this with
-    Redis (or similar) behind the same `check_and_record` interface.
+    Redis (or similar) behind the same `check_and_record` /
+    `check_and_record_chain` interface.
     """
 
     def __init__(self) -> None:
         self._usage: dict[str, _TokenUsage] = {}
         self._lock = threading.Lock()
-
-    def _get(self, jti: str) -> _TokenUsage:
-        return self._usage.setdefault(jti, _TokenUsage())
 
     def _purge_expired_unlocked(self, now: float) -> None:
         expired = [jti for jti, usage in self._usage.items() if usage.expires_at <= now]
@@ -237,39 +239,72 @@ class UsageTracker:
             del self._usage[jti]
 
     def check_and_record(self, claims: CapabilityClaims, *, amount: float = 0.0) -> None:
+        self.check_and_record_chain([claims], amount=amount)
+
+    def check_and_record_chain(self, chain: Sequence[CapabilityClaims], *, amount: float = 0.0) -> None:
+        """Reserve one call against every token in `chain` together, or none.
+
+        For a delegated token, pass the verified chain ``[parent, child]``.
+        Every child of one parent shares the parent's ``jti``, so the parent's
+        ``max_calls`` / ``max_amount_usd`` / ``rate_limit_per_min`` are a
+        ceiling across all of its children combined -- a delegate cannot mint
+        N siblings to multiply the parent's allowance by N.
+        """
+        if not chain:
+            raise ValueError("chain must contain at least one token")
+        if len({claims.jti for claims in chain}) != len(chain):
+            raise ConstraintViolationError("Delegation token IDs must be distinct", constraint="max_calls")
         with self._lock:
             now = time.time()
+            for claims in chain:
+                if now >= claims.exp + _USAGE_RETENTION_AFTER_EXP_SECONDS:
+                    raise TokenExpiredError(f"Token {claims.jti} expired before its usage could be recorded")
             self._purge_expired_unlocked(now)
-            usage = self._get(claims.jti)
-            usage.expires_at = max(usage.expires_at, float(claims.exp) + _USAGE_RETENTION_AFTER_EXP_SECONDS)
-            constraints = claims.constraints
 
-            if constraints.max_calls is not None and usage.call_count + 1 > constraints.max_calls:
-                raise ConstraintViolationError(
-                    f"Token {claims.jti} already used {usage.call_count}/{constraints.max_calls} calls",
-                    constraint="max_calls",
-                )
+            pending: list[tuple[CapabilityClaims, _TokenUsage, list[float]]] = []
+            for claims in chain:
+                usage = self._usage.get(claims.jti) or _TokenUsage()
+                constraints = claims.constraints
+                recent = [t for t in usage.call_timestamps if t >= now - 60]
 
-            if constraints.max_amount_usd is not None and usage.spent_amount + amount > constraints.max_amount_usd:
-                remaining = constraints.max_amount_usd - usage.spent_amount
-                raise ConstraintViolationError(
-                    f"Amount {amount} would exceed remaining budget ({remaining:.2f} of {constraints.max_amount_usd})",
-                    constraint="max_amount_usd",
-                )
-
-            if constraints.rate_limit_per_min is not None:
-                window_start = now - 60
-                recent = [t for t in usage.call_timestamps if t >= window_start]
-                if len(recent) + 1 > constraints.rate_limit_per_min:
+                if constraints.max_calls is not None and usage.call_count + 1 > constraints.max_calls:
+                    raise ConstraintViolationError(
+                        f"Token {claims.jti} already used {usage.call_count}/{constraints.max_calls} calls",
+                        constraint="max_calls",
+                    )
+                if constraints.max_amount_usd is not None and usage.spent_amount + amount > constraints.max_amount_usd:
+                    remaining = constraints.max_amount_usd - usage.spent_amount
+                    raise ConstraintViolationError(
+                        f"Amount {amount} would exceed remaining budget ({remaining:.2f} of {constraints.max_amount_usd})",
+                        constraint="max_amount_usd",
+                    )
+                if constraints.rate_limit_per_min is not None and len(recent) + 1 > constraints.rate_limit_per_min:
                     raise ConstraintViolationError(
                         f"Rate limit exceeded: {len(recent)}/{constraints.rate_limit_per_min} calls in last 60s",
                         constraint="rate_limit_per_min",
                     )
-                usage.call_timestamps = recent
+                pending.append((claims, usage, recent))
 
-            usage.call_count += 1
-            usage.spent_amount += amount
-            usage.call_timestamps.append(now)
+            # Every check passed: only now mutate state, so a denial on the
+            # child never consumes the parent's allowance (and vice versa).
+            for claims, usage, recent in pending:
+                usage.call_count += 1
+                usage.spent_amount += amount
+                usage.call_timestamps = [*recent, now]
+                usage.expires_at = max(usage.expires_at, float(claims.exp) + _USAGE_RETENTION_AFTER_EXP_SECONDS)
+                self._usage[claims.jti] = usage
+
+
+def _stateful_limits(claims: CapabilityClaims) -> list[str]:
+    return [
+        name
+        for name, value in (
+            ("max_calls", claims.constraints.max_calls),
+            ("max_amount_usd", claims.constraints.max_amount_usd),
+            ("rate_limit_per_min", claims.constraints.rate_limit_per_min),
+        )
+        if value is not None
+    ]
 
 
 def verify_and_check(
@@ -280,7 +315,7 @@ def verify_and_check(
     revocation_store: Optional[RevocationStore] = None,
     audience: Optional[str] = None,
     required_capability: Optional[str] = None,
-    amount: float = 0.0,
+    amount: Optional[float] = None,
     params: Optional[dict[str, Any]] = None,
     tracker: Optional[UsageTracker] = None,
     on_decision: Optional[DecisionSink] = None,
@@ -295,6 +330,12 @@ def verify_and_check(
     This is the single function every framework adapter below funnels into --
     it is the actual execution boundary, independent of whatever the calling
     agent's LLM decided to do.
+
+    It fails closed on a misconfigured boundary: a token that pins
+    parameters is rejected when no `params` are supplied, and a token with
+    `max_amount_usd` is rejected when no `amount` is supplied. For a
+    delegated token, the parent's stateful limits are charged together with
+    the child's (see `UsageTracker.check_and_record_chain`).
     """
     claims: Optional[CapabilityClaims] = None
     try:
@@ -311,24 +352,43 @@ def verify_and_check(
 
         if params is not None:
             check_params(claims, params)
-
-        stateful = [
-            name
-            for name, value in (
-                ("max_calls", claims.constraints.max_calls),
-                ("max_amount_usd", claims.constraints.max_amount_usd),
-                ("rate_limit_per_min", claims.constraints.rate_limit_per_min),
-            )
-            if value is not None
-        ]
-        if stateful and tracker is None:
+        elif claims.constraints.allowed_params:
             raise ConstraintViolationError(
-                f"Token declares {', '.join(stateful)} but no usage tracker was provided",
-                constraint=stateful[0],
+                "Token pins parameters but no call params were supplied to check them against",
+                constraint="allowed_params",
             )
+
+        parent = CapabilityToken.parse(claims.prf)[1] if claims.prf else None
+        stateful = _stateful_limits(claims)
+        parent_stateful = _stateful_limits(parent) if parent is not None else []
+        if (stateful or parent_stateful) and tracker is None:
+            names = stateful or parent_stateful
+            raise ConstraintViolationError(
+                f"Token declares {', '.join(names)} but no usage tracker was provided",
+                constraint=names[0],
+            )
+
+        budgeted = claims.constraints.max_amount_usd is not None or (
+            parent is not None and parent.constraints.max_amount_usd is not None
+        )
+        if budgeted and amount is None:
+            raise ConstraintViolationError(
+                "Token declares max_amount_usd but the call supplied no amount (set amount or amount_kwarg)",
+                constraint="max_amount_usd",
+            )
+        resolved_amount = _validated_amount(amount) if amount is not None else 0.0
 
         if tracker is not None:
-            tracker.check_and_record(claims, amount=_validated_amount(amount))
+            if parent is not None and parent_stateful:
+                record_chain = getattr(tracker, "check_and_record_chain", None)
+                if not callable(record_chain):
+                    raise ConstraintViolationError(
+                        "The parent token has stateful limits; the tracker must support check_and_record_chain",
+                        constraint=parent_stateful[0],
+                    )
+                record_chain([parent, claims], amount=resolved_amount)
+            else:
+                tracker.check_and_record(claims, amount=resolved_amount)
     except Exception as exc:
         if on_decision is not None:
             reason = type(exc).__name__
@@ -408,7 +468,7 @@ def guard(
                 )
 
             params = _bound_call_params(signature, args, kwargs)
-            amount = params.get(amount_kwarg, 0.0) if amount_kwarg else 0.0
+            amount = params.get(amount_kwarg) if amount_kwarg else None
             verify_and_check(
                 token,
                 issuer_public_key=issuer_public_key,

@@ -30,8 +30,9 @@ from __future__ import annotations
 
 import math
 import time
+import uuid
 from types import ModuleType
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Sequence
 
 from swarmauth.exceptions import ConstraintViolationError
 from swarmauth.token import MAX_TTL_SECONDS, CapabilityClaims
@@ -74,9 +75,23 @@ class RedisUsageTracker:
         return f"{self._key_prefix}{jti}:calls"
 
     def check_and_record(self, claims: CapabilityClaims, *, amount: float = 0.0) -> None:
-        constraints = claims.constraints
-        hash_key = self._hash_key(claims.jti)
-        zset_key = self._zset_key(claims.jti)
+        self.check_and_record_chain([claims], amount=amount)
+
+    def check_and_record_chain(self, chain: Sequence[CapabilityClaims], *, amount: float = 0.0) -> None:
+        """Reserve one call against every token in `chain` atomically, or none.
+
+        Same contract as `UsageTracker.check_and_record_chain`: for a
+        delegated token pass ``[parent, child]`` so every child of one parent
+        draws on the parent's shared allowance. All keys of the chain are
+        WATCHed together, so a concurrent reservation on the parent through a
+        sibling aborts and retries this one.
+        """
+        if not chain:
+            raise ValueError("chain must contain at least one token")
+        if len({claims.jti for claims in chain}) != len(chain):
+            raise ConstraintViolationError("Delegation token IDs must be distinct", constraint="max_calls")
+        keys = [(claims, self._hash_key(claims.jti), self._zset_key(claims.jti)) for claims in chain]
+        watched = [key for _claims, hash_key, zset_key in keys for key in (hash_key, zset_key)]
 
         # The `with` block's __exit__ resets the pipeline (unwatch + discard
         # any queued commands) on any exit path, including an exception, so
@@ -84,47 +99,63 @@ class RedisUsageTracker:
         # WATCH or a half-built MULTI on the connection.
         with self._redis.pipeline() as pipe:
             while True:
-                pipe.watch(hash_key, zset_key)  # type: ignore[no-untyped-call]  # redis-py's Pipeline.watch itself has no type annotations
+                pipe.watch(*watched)  # type: ignore[no-untyped-call]  # redis-py's Pipeline.watch itself has no type annotations
                 now = time.time()
 
                 # Reads only, before MULTI: writing to a watched key here
                 # (even a "cleanup" write) would self-invalidate the
                 # transaction on every attempt.
-                current_calls = int(pipe.hget(hash_key, "calls") or 0)
-                current_amount = float(pipe.hget(hash_key, "amount") or 0.0)
-                recent_count = 0
-                if constraints.rate_limit_per_min is not None:
-                    recent_count = pipe.zcount(zset_key, now - 60, "+inf")
+                for claims, hash_key, zset_key in keys:
+                    self._check_one(pipe, claims, hash_key, zset_key, amount=amount, now=now)
 
-                if constraints.max_calls is not None and current_calls + 1 > constraints.max_calls:
-                    raise ConstraintViolationError(
-                        f"Token {claims.jti} already used {current_calls}/{constraints.max_calls} calls",
-                        constraint="max_calls",
-                    )
-                if constraints.max_amount_usd is not None and current_amount + amount > constraints.max_amount_usd:
-                    remaining = constraints.max_amount_usd - current_amount
-                    raise ConstraintViolationError(
-                        f"Amount {amount} would exceed remaining budget ({remaining:.2f} of {constraints.max_amount_usd})",
-                        constraint="max_amount_usd",
-                    )
-                if constraints.rate_limit_per_min is not None and recent_count + 1 > constraints.rate_limit_per_min:
-                    raise ConstraintViolationError(
-                        f"Rate limit exceeded: {recent_count}/{constraints.rate_limit_per_min} calls in last 60s",
-                        constraint="rate_limit_per_min",
-                    )
-
+                member = f"{now!r}:{uuid.uuid4().hex}"
                 pipe.multi()
-                pipe.hincrby(hash_key, "calls", 1)
-                pipe.hincrbyfloat(hash_key, "amount", amount)
-                pipe.zadd(zset_key, {f"{now!r}": now})
-                pipe.zremrangebyscore(zset_key, 0, now - 60)
-                pipe.expire(hash_key, self._key_ttl_seconds)
-                pipe.expire(zset_key, self._key_ttl_seconds)
+                for _claims, hash_key, zset_key in keys:
+                    pipe.hincrby(hash_key, "calls", 1)
+                    pipe.hincrbyfloat(hash_key, "amount", amount)
+                    pipe.zadd(zset_key, {member: now})
+                    pipe.zremrangebyscore(zset_key, 0, now - 60)
+                    pipe.expire(hash_key, self._key_ttl_seconds)
+                    pipe.expire(zset_key, self._key_ttl_seconds)
                 try:
                     pipe.execute()
                     return
                 except _redis.WatchError:  # type: ignore[union-attr]  # non-None: __init__ already required the 'redis' package
                     continue
+
+    @staticmethod
+    def _check_one(
+        pipe: Any,
+        claims: CapabilityClaims,
+        hash_key: str,
+        zset_key: str,
+        *,
+        amount: float,
+        now: float,
+    ) -> None:
+        constraints = claims.constraints
+        current_calls = int(pipe.hget(hash_key, "calls") or 0)
+        current_amount = float(pipe.hget(hash_key, "amount") or 0.0)
+        recent_count = 0
+        if constraints.rate_limit_per_min is not None:
+            recent_count = int(pipe.zcount(zset_key, now - 60, "+inf"))
+
+        if constraints.max_calls is not None and current_calls + 1 > constraints.max_calls:
+            raise ConstraintViolationError(
+                f"Token {claims.jti} already used {current_calls}/{constraints.max_calls} calls",
+                constraint="max_calls",
+            )
+        if constraints.max_amount_usd is not None and current_amount + amount > constraints.max_amount_usd:
+            remaining = constraints.max_amount_usd - current_amount
+            raise ConstraintViolationError(
+                f"Amount {amount} would exceed remaining budget ({remaining:.2f} of {constraints.max_amount_usd})",
+                constraint="max_amount_usd",
+            )
+        if constraints.rate_limit_per_min is not None and recent_count + 1 > constraints.rate_limit_per_min:
+            raise ConstraintViolationError(
+                f"Rate limit exceeded: {recent_count}/{constraints.rate_limit_per_min} calls in last 60s",
+                constraint="rate_limit_per_min",
+            )
 
 
 class RedisRevocationStore:
