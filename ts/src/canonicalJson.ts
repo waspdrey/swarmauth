@@ -24,8 +24,12 @@ const SINGLE_CHAR_ESCAPES: Record<string, string> = {
 
 function encodeString(value: string): string {
   let out = '"';
-  for (const ch of value) {
-    const code = ch.charCodeAt(0);
+  // Index by UTF-16 code unit, not `for...of` (which yields whole code
+  // points): a non-BMP character must come out as its two escaped surrogate
+  // halves, exactly as CPython writes it.
+  for (let i = 0; i < value.length; i++) {
+    const ch = value[i] as string;
+    const code = value.charCodeAt(i);
     const special = SINGLE_CHAR_ESCAPES[ch];
     if (special !== undefined) {
       out += special;

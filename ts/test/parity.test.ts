@@ -102,6 +102,14 @@ test("a whole-number maxAmountUsd is signed as a float, byte-identical to Python
   assert.equal((await verify(token, { issuerPublicKey: keys.publicBytes })).constraints.maxAmountUsd, 1000);
 });
 
+test("non-BMP characters are signed as both escaped surrogate halves, like Python", async () => {
+  const keys = await KeyPair.generate();
+  const token = await issue({ issuerKeyPair: keys, iss: "agent:\u{1F600}\u00e9\x7f", sub: TOOL, capabilities: [TOOL] });
+  const payload = new TextDecoder().decode(Buffer.from(token.split(".")[1] as string, "base64url"));
+  assert.ok(payload.includes('"iss":"agent:\\ud83d\\ude00\\u00e9\\u007f"'), payload);
+  assert.equal((await verify(token, { issuerPublicKey: keys.publicBytes })).iss, "agent:\u{1F600}\u00e9\x7f");
+});
+
 // --- delegation ----------------------------------------------------------------
 
 test("attenuate mints a child that verifies through the registry", async () => {
