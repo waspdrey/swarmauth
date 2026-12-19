@@ -4,7 +4,10 @@
  * enforcement with delegated (shared) usage accounting.
  */
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
+import { fileURLToPath } from "node:url";
 
 import {
   ConstraintViolationError,
@@ -23,6 +26,7 @@ import {
   UsageTracker,
   attenuate,
   b64urlEncode,
+  buildToken,
   checkParams,
   issue,
   jsonValuesEqual,
@@ -108,6 +112,33 @@ test("non-BMP characters are signed as both escaped surrogate halves, like Pytho
   const payload = new TextDecoder().decode(Buffer.from(token.split(".")[1] as string, "base64url"));
   assert.ok(payload.includes('"iss":"agent:\\ud83d\\ude00\\u00e9\\u007f"'), payload);
   assert.equal((await verify(token, { issuerPublicKey: keys.publicBytes })).iss, "agent:\u{1F600}\u00e9\x7f");
+});
+
+test("re-signing each root vector from its claims reproduces the token byte for byte", async () => {
+  const vectorsPath = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "spec", "test-vectors", "vectors.json");
+  const data = JSON.parse(readFileSync(vectorsPath, "utf8"));
+  const keyPair = await KeyPair.fromPrivateBytes(Buffer.from(data.issuer_private_key_seed_hex, "hex"));
+  const names = ["minimal_valid", "full_constraints_and_wildcard", "whole_number_amount_signs_as_float", "non_ascii_text_and_boolean_pin"];
+  for (const name of names) {
+    const vector = data.vectors.find((v: { name: string }) => v.name === name);
+    assert.ok(vector, name);
+    const c = vector.claims;
+    const claims: CapabilityClaims = {
+      iss: c.iss,
+      sub: c.sub,
+      capabilities: c.capabilities,
+      constraints: {
+        maxCalls: c.constraints.max_calls,
+        maxAmountUsd: c.constraints.max_amount_usd,
+        rateLimitPerMin: c.constraints.rate_limit_per_min,
+        allowedParams: c.constraints.allowed_params,
+      },
+      iat: c.iat,
+      exp: c.exp,
+      jti: c.jti,
+    };
+    assert.equal(await buildToken(keyPair, claims), vector.token, name);
+  }
 });
 
 // --- delegation ----------------------------------------------------------------
