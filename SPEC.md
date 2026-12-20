@@ -367,6 +367,11 @@ The reference SDK ships two interchangeable stores behind the same
   issued against one process is honored by all of them. Requires the
   optional `redis` extra (`pip install swarmauth[redis]`).
 
+The TypeScript SDK (`ts/`) ships the same shape as `RevocationStore`
+(`revoke(jti, { expiresAt })` / `isRevoked(jti)`, either of which may return
+a Promise) with `InMemoryRevocationStore` and
+`InMemoryDelegationRevocationStore`.
+
 Both stores key a revocation by `jti` under a TTL equal to the token's own
 `exp` — a JCT can never legitimately be presented again after its own
 expiry, so there is never a reason to remember a revocation past that
