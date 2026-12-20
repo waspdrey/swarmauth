@@ -374,7 +374,21 @@ vectors:
 
 - [`js/README.md`](js/README.md)
 - [`ts/`](ts/)
+- [`go/README.md`](go/README.md): a standard-library Go verifier, enforcer
+  and HTTP boundary (`github.com/waspdrey/swarmauth/go`). It is developed in
+  `go/` and not published by the Python or npm release workflows.
 - [`spec/test-vectors/`](spec/test-vectors/)
+
+Offline diagnostics ship with the Python package. Each reads the token from
+stdin, and none of them authorizes an action or reserves usage:
+
+```bash
+swarmauth inspect < token.txt         # unverified metadata, no pinned values
+swarmauth verify --public-key-hex HEX --audience tool:x --capability tool:x < token.txt
+swarmauth policy-check --policy-file policy.json --request-file request.json
+```
+
+`python -m swarmauth` runs the same commands.
 
 For local development:
 
@@ -383,6 +397,7 @@ pip install -e ".[dev,frameworks,redis]"
 pytest
 cd ts && npm test
 cd ../js && npm test
+cd ../go && go test -race ./... && go vet ./...
 ```
 
 ## Does it actually stop anything?
@@ -428,8 +443,10 @@ swarmauth/              Python SDK and execution boundary
   approval_http.py      identity-aware one-click approval endpoint
   control_plane.py      registry, tenants, RBAC, SQLite evidence
   oidc.py               JWKS-backed principal resolution
+  cli.py                offline inspect / verify / policy-check diagnostics
 ts/                     TypeScript reference implementation
 js/                     JavaScript implementation
+go/                     Go verifier, enforcement and HTTP boundary
 spec/test-vectors/      cross-language protocol vectors
 examples/               runnable integration shapes
 benchmarks/             prompt-injection boundary simulation

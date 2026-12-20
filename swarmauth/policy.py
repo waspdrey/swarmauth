@@ -68,6 +68,20 @@ class IssuerPolicy:
     def allow(self, grant: Grant) -> None:
         self._grants.append(grant)
 
+    @classmethod
+    def from_dict(cls, value: Any) -> IssuerPolicy:
+        """Load trusted JSON policy configuration; never load model output here."""
+        if not isinstance(value, dict) or set(value) != {"grants"} or not isinstance(value["grants"], list):
+            raise ValueError("Policy must contain only a grants array")
+        grants = []
+        for entry in value["grants"]:
+            if not isinstance(entry, dict):
+                raise ValueError("Each grant must be an object")
+            grant = Grant(**entry)
+            Constraints(allowed_params=dict(grant.pinned_params))
+            grants.append(grant)
+        return cls(grants)
+
     def check(
         self,
         *,

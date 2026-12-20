@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Go SDK in `go/` (`github.com/waspdrey/swarmauth/go`), restored from the
+  work merged in #8/#9 that dropped off `main`. It verifies JCTs against the
+  shared test vectors, enforces audience, capability, parameter pins and
+  usage limits with `Authorize`, and wraps an `http.Handler` with
+  `HTTPMiddleware`. A delegated child is charged against its parent's limits
+  in one atomic step, so sibling children cannot each spend the parent's
+  allowance. New `MemoryRevocationStore` and
+  `MemoryDelegationRevocationStore` (`Link`, `RevokeTree`) keep each
+  revocation until the token's `exp` plus the 2s leeway. CI runs gofmt,
+  `go test -race` and `go vet`.
+- `swarmauth inspect`, `verify` and `policy-check` offline diagnostics
+  (also `python -m swarmauth`), restored from #9, and
+  `IssuerPolicy.from_dict` for loading a trusted JSON policy file.
+
 - Interoperable authorization envelopes with explicit `MANDATE`,
   `CONSTRAINTS`, and `VALIDITY` AAE mapping plus stable envelope digests.
 - Compact approval evidence that hashes the exact reviewed request and its
