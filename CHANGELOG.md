@@ -23,6 +23,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   immediately before commit.
 - Validated-claims adapters for generic OAuth delegation, WIMSE workloads,
   and Microsoft Entra Agent ID/OBO flows.
+- Governance-aware mandates with explicit `purpose`, capability `exclusions`,
+  and `accountable_owner`, plus receipt-level `evidence_kind` provenance.
+- A federated trust-domain adapter that binds an organization-verified AgentCA
+  certificate to fresh Entity Attestation Token evidence and attested component
+  hashes.
+- An Ed25519 AgentCA/EAT verification micro-benchmark with ATI's published
+  174-microsecond result recorded as a directional, non-equivalent reference.
 - TypeScript SDK: `RevocationStore` interface, `InMemoryRevocationStore`, and
   `InMemoryDelegationRevocationStore` with cascading `revokeTree`, mirroring
   `swarmauth/revocation.py`. `verify` takes an optional `revocationStore` and
@@ -69,6 +76,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Bind approval evidence to the exact capability, target, and requesting
+  agent so a valid approval cannot be replayed for a different mandate.
+- Enforce pinned parameter types strictly; JSON boolean values can no longer
+  satisfy numeric `0`/`1` constraints through Python equality semantics.
+- Reject stale or future execution attestations and non-finite/non-canonical
+  JSON values before signing, hashing, or consuming a single-use approval.
+- Enforce final-consequence amount ceilings and validate payloads before
+  mutating replay state.
+- Prevent attenuation from revoked parents, cascade revocation to children
+  linked after parent revocation, and purge expired delegation links.
+- Enforce type-specific signed-receipt schemas so execution outcomes always
+  reference a decision receipt and decision receipts cannot masquerade as
+  outcomes.
 - TypeScript dropped the low surrogate of any non-BMP character (an emoji)
   when signing, so such tokens differed from every other SDK.
 - JavaScript could not sign a boolean pin and did not escape non-ASCII text
