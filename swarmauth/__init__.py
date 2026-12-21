@@ -68,7 +68,12 @@ from swarmauth.receipts import (
     issue_outcome_receipt,
     receipt_hash,
 )
-from swarmauth.revocation import InMemoryDelegationRevocationStore, InMemoryRevocationStore, RevocationStore
+from swarmauth.revocation import (
+    InMemoryDelegationRevocationStore,
+    InMemoryRevocationStore,
+    RevocationStore,
+    token_key,
+)
 from swarmauth.token import CapabilityClaims, CapabilityToken, Constraints, check_capability
 from swarmauth.trust import (
     AgentCAEATIdentityVerifier,
@@ -163,4 +168,5 @@ __all__ = [
     "secure_tool_call",
     "secure_mcp_tool",
     "__version__",
+    "token_key",
 ]

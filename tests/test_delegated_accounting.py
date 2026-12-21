@@ -194,7 +194,7 @@ def test_revocation_holds_inside_the_verifier_leeway(monkeypatch):
     kp, token = _single(Constraints())
     claims = CapabilityToken.parse(token)[1]
     store = InMemoryRevocationStore()
-    store.revoke(claims.jti, expires_at=claims.exp)
+    store.revoke(claims.iss, claims.jti, expires_at=claims.exp)
     after_exp = claims.exp + 2
     monkeypatch.setattr(revocation_mod.time, "time", lambda: after_exp)
     monkeypatch.setattr(token_mod.time, "time", lambda: after_exp)

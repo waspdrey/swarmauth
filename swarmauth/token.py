@@ -283,7 +283,7 @@ def _verify_core(
     if now > claims.exp + leeway_seconds:
         raise TokenExpiredError(f"Token expired at {claims.exp}, now is {now}")
 
-    if revocation_store is not None and revocation_store.is_revoked(claims.jti):
+    if revocation_store is not None and revocation_store.is_revoked(claims.iss, claims.jti):
         raise TokenRevokedError(f"Token '{claims.jti}' has been revoked")
     return claims
 

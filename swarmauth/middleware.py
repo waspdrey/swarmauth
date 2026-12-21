@@ -193,7 +193,7 @@ class TokenIssuer:
         """Mint one narrower child of `parent` with this issuer's key."""
         resolved = constraints or Constraints()
         _header, parent_claims, _signing_input = CapabilityToken.parse(parent)
-        if revocation_store is not None and revocation_store.is_revoked(parent_claims.jti):
+        if revocation_store is not None and revocation_store.is_revoked(parent_claims.iss, parent_claims.jti):
             raise TokenRevokedError(f"Parent token '{parent_claims.jti}' has been revoked")
         if self.policy is not None:
             self.policy.check(
@@ -214,7 +214,13 @@ class TokenIssuer:
         )
         if revocation_store is not None:
             _header, child_claims, _input = CapabilityToken.parse(child)
-            revocation_store.link(parent_claims.jti, child_claims.jti, child_expires_at=child_claims.exp)
+            revocation_store.link(
+                parent_iss=parent_claims.iss,
+                parent_jti=parent_claims.jti,
+                child_iss=child_claims.iss,
+                child_jti=child_claims.jti,
+                child_expires_at=child_claims.exp,
+            )
         return child
 
 

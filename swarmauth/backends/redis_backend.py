@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 
 from swarmauth.exceptions import ConstraintViolationError
 from swarmauth.middleware import usage_key
-from swarmauth.revocation import REVOCATION_RETENTION_SECONDS
+from swarmauth.revocation import REVOCATION_RETENTION_SECONDS, token_key
 from swarmauth.token import MAX_TTL_SECONDS, CapabilityClaims
 
 if TYPE_CHECKING:
@@ -175,7 +175,8 @@ class RedisUsageTracker:
 class RedisRevocationStore:
     """Redis-backed token revocation shared by every verifier process.
 
-    A revoked token ID is stored through its signed expiry plus the verifier
+    A revoked token, keyed by issuer and ``jti`` (``token_key``), is stored
+    through its signed expiry plus the verifier
     leeway (`REVOCATION_RETENTION_SECONDS`), so the store remains bounded
     without a background cleanup job.
     """
@@ -186,14 +187,15 @@ class RedisRevocationStore:
         self._redis = client
         self._key_prefix = key_prefix
 
-    def revoke(self, jti: str, *, expires_at: int) -> None:
+    def revoke(self, iss: str, jti: str, *, expires_at: int) -> None:
+        key = self._key(iss, jti)
         ttl_seconds = math.ceil(expires_at + REVOCATION_RETENTION_SECONDS - time.time())
         if ttl_seconds <= 0:
             return
-        self._redis.set(self._key(jti), "1", ex=ttl_seconds)
+        self._redis.set(key, "1", ex=ttl_seconds)
 
-    def is_revoked(self, jti: str) -> bool:
-        return self._redis.exists(self._key(jti)) == 1
+    def is_revoked(self, iss: str, jti: str) -> bool:
+        return self._redis.exists(self._key(iss, jti)) == 1
 
-    def _key(self, jti: str) -> str:
-        return f"{self._key_prefix}{jti}"
+    def _key(self, iss: str, jti: str) -> str:
+        return f"{self._key_prefix}{token_key(iss, jti)}"

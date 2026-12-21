@@ -7,6 +7,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- **Revocations are keyed by issuer and `jti`.** Every revocation store
+  method now takes the token's issuer as well as its `jti`, in Python,
+  TypeScript, JavaScript and Go: `revoke(iss, jti, ...)`,
+  `is_revoked(iss, jti)` / `isRevoked(iss, jti)` / `IsRevoked(iss, jti)`,
+  `revoke_tree(iss, jti, ...)` / `revokeTree` / `RevokeTree`, and `link`
+  with the issuer and `jti` of both parent and child (keyword-only in
+  Python, one options object in TypeScript and JavaScript). A delegate
+  chooses its child's `jti`, so with stores keyed by `jti` alone, revoking
+  that child or the delegate's tree could also revoke another grant's token
+  that carried the same `jti`. Old `jti`-only calls raise `TypeError`
+  instead of silently revoking nothing. New helpers: `token_key`
+  (Python), `tokenKey` (TypeScript, JavaScript), `TokenKey` (Go). Custom
+  `RevocationStore` implementations need the same signatures. Redis
+  revocation keys change format; revoke again after upgrading any token
+  that must stay revoked, or wait 33 seconds for old revocations to lapse.
+
 ### Added
 
 - Go SDK in `go/` (`github.com/waspdrey/swarmauth/go`), restored from the

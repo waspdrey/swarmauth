@@ -487,7 +487,7 @@ function assertAttenuated(parent: CapabilityClaims, child: CapabilityClaims): vo
 }
 
 async function assertNotRevoked(claims: CapabilityClaims, options: VerifyOptions): Promise<void> {
-  if (options.revocationStore && (await options.revocationStore.isRevoked(claims.jti))) {
+  if (options.revocationStore && (await options.revocationStore.isRevoked(claims.iss, claims.jti))) {
     throw new TokenRevokedError(`Token '${claims.jti}' has been revoked`);
   }
 }
@@ -591,7 +591,7 @@ export async function attenuate(options: AttenuateOptions): Promise<string> {
   requireCapabilities(options.capabilities);
   const parentClaims = parse(options.parent).claims;
   checkLifetime(parentClaims, 0, "Parent token");
-  if (options.revocationStore && (await options.revocationStore.isRevoked(parentClaims.jti))) {
+  if (options.revocationStore && (await options.revocationStore.isRevoked(parentClaims.iss, parentClaims.jti))) {
     throw new TokenRevokedError(`Parent token '${parentClaims.jti}' has been revoked`);
   }
 
@@ -610,7 +610,13 @@ export async function attenuate(options: AttenuateOptions): Promise<string> {
   const token = await buildToken(options.issuerKeyPair, child);
   const store = options.revocationStore as Partial<DelegationRevocationStore> | undefined;
   if (store && typeof store.link === "function") {
-    await store.link(parentClaims.jti, child.jti, { childExpiresAt: child.exp });
+    await store.link({
+      parentIss: parentClaims.iss,
+      parentJti: parentClaims.jti,
+      childIss: child.iss,
+      childJti: child.jti,
+      childExpiresAt: child.exp,
+    });
   }
   // Signing and linking may await; refuse to hand back a child that a
   // verifier would already reject.

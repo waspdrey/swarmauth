@@ -17,6 +17,7 @@ import {
   buildToken,
   issue,
   parse,
+  tokenKey,
   verify,
 } from "../src/index.js";
 import type { CapabilityClaims, RevocationStore } from "../src/index.js";
@@ -24,6 +25,7 @@ import type { CapabilityClaims, RevocationStore } from "../src/index.js";
 const ROOT_ISS = "agent:orchestrator";
 const DELEGATE_ISS = "agent:worker";
 const TOOL = "tool:process_payout";
+const T = "agent:test";
 
 function nowSeconds(): number {
   return Math.floor(Date.now() / 1000);
@@ -68,43 +70,43 @@ async function directToken(): Promise<{ token: string; publicKey: Uint8Array; jt
 // --- InMemoryRevocationStore ------------------------------------------------
 
 test("an unrevoked jti is not revoked", () => {
-  assert.equal(new InMemoryRevocationStore().isRevoked("jti-1"), false);
+  assert.equal(new InMemoryRevocationStore().isRevoked(T, "jti-1"), false);
 });
 
 test("revoke holds through the verifier's leeway after expiry, then is forgotten", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 * 1000 });
   const store = new InMemoryRevocationStore();
-  store.revoke("jti-1", { expiresAt: 1_000_030 });
-  assert.equal(store.isRevoked("jti-1"), true);
+  store.revoke(T, "jti-1", { expiresAt: 1_000_030 });
+  assert.equal(store.isRevoked(T, "jti-1"), true);
   // verify still accepts the token up to exp + 2s leeway (and within that
   // second), so the revocation must still hold there.
   t.mock.timers.setTime(1_000_032 * 1000 + 999);
-  assert.equal(store.isRevoked("jti-1"), true);
+  assert.equal(store.isRevoked(T, "jti-1"), true);
   t.mock.timers.setTime(1_000_033 * 1000);
-  assert.equal(store.isRevoked("jti-1"), false);
+  assert.equal(store.isRevoked(T, "jti-1"), false);
 });
 
 test("a revoked token stays rejected inside the leeway after its exp", async (t) => {
   const { token, publicKey, jti, exp } = await directToken();
   const store = new InMemoryRevocationStore();
-  store.revoke(jti, { expiresAt: exp });
+  store.revoke("a", jti, { expiresAt: exp });
   t.mock.timers.enable({ apis: ["Date"], now: (exp + 1) * 1000 });
   await assert.rejects(verify(token, { issuerPublicKey: publicKey, revocationStore: store }), TokenRevokedError);
 });
 
 test("revoking with an already-passed expiry is a no-op", () => {
   const store = new InMemoryRevocationStore();
-  store.revoke("jti-1", { expiresAt: nowSeconds() - 5 });
-  assert.equal(store.isRevoked("jti-1"), false);
+  store.revoke(T, "jti-1", { expiresAt: nowSeconds() - 5 });
+  assert.equal(store.isRevoked(T, "jti-1"), false);
 });
 
 test("a later revoke never shortens an existing revocation", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 2_000_000 * 1000 });
   const store = new InMemoryRevocationStore();
-  store.revoke("jti-1", { expiresAt: 2_000_030 });
-  store.revoke("jti-1", { expiresAt: 2_000_005 });
+  store.revoke(T, "jti-1", { expiresAt: 2_000_030 });
+  store.revoke(T, "jti-1", { expiresAt: 2_000_005 });
   t.mock.timers.setTime(2_000_010 * 1000);
-  assert.equal(store.isRevoked("jti-1"), true);
+  assert.equal(store.isRevoked(T, "jti-1"), true);
 });
 
 // --- InMemoryDelegationRevocationStore --------------------------------------
@@ -113,65 +115,65 @@ test("revokeTree cascades through several delegation levels and spares other bra
   const exp = nowSeconds() + 30;
   const store = new InMemoryDelegationRevocationStore();
   // session -> orchestrator -> worker -> tool-call, plus an unrelated sibling branch.
-  store.link("session", "orchestrator", { childExpiresAt: exp });
-  store.link("orchestrator", "worker", { childExpiresAt: exp });
-  store.link("worker", "tool-call", { childExpiresAt: exp });
-  store.link("session", "other-orchestrator", { childExpiresAt: exp });
+  store.link({ parentIss: T, parentJti: "session", childIss: T, childJti: "orchestrator", childExpiresAt: exp });
+  store.link({ parentIss: T, parentJti: "orchestrator", childIss: T, childJti: "worker", childExpiresAt: exp });
+  store.link({ parentIss: T, parentJti: "worker", childIss: T, childJti: "tool-call", childExpiresAt: exp });
+  store.link({ parentIss: T, parentJti: "session", childIss: T, childJti: "other-orchestrator", childExpiresAt: exp });
 
-  store.revokeTree("orchestrator", { expiresAt: exp });
+  store.revokeTree(T, "orchestrator", { expiresAt: exp });
 
-  assert.equal(store.isRevoked("orchestrator"), true);
-  assert.equal(store.isRevoked("worker"), true);
-  assert.equal(store.isRevoked("tool-call"), true);
-  assert.equal(store.isRevoked("session"), false);
-  assert.equal(store.isRevoked("other-orchestrator"), false);
+  assert.equal(store.isRevoked(T, "orchestrator"), true);
+  assert.equal(store.isRevoked(T, "worker"), true);
+  assert.equal(store.isRevoked(T, "tool-call"), true);
+  assert.equal(store.isRevoked(T, "session"), false);
+  assert.equal(store.isRevoked(T, "other-orchestrator"), false);
 });
 
 test("revokeTree from the root revokes the whole tree", () => {
   const exp = nowSeconds() + 30;
   const store = new InMemoryDelegationRevocationStore();
-  store.link("a", "b", { childExpiresAt: exp });
-  store.link("a", "c", { childExpiresAt: exp });
-  store.link("b", "d", { childExpiresAt: exp });
-  store.revokeTree("a", { expiresAt: exp });
-  for (const jti of ["a", "b", "c", "d"]) assert.equal(store.isRevoked(jti), true, jti);
+  store.link({ parentIss: T, parentJti: "a", childIss: T, childJti: "b", childExpiresAt: exp });
+  store.link({ parentIss: T, parentJti: "a", childIss: T, childJti: "c", childExpiresAt: exp });
+  store.link({ parentIss: T, parentJti: "b", childIss: T, childJti: "d", childExpiresAt: exp });
+  store.revokeTree(T, "a", { expiresAt: exp });
+  for (const jti of ["a", "b", "c", "d"]) assert.equal(store.isRevoked(T, jti), true, jti);
 });
 
 test("plain revoke on a delegation store revokes only that jti", () => {
   const exp = nowSeconds() + 30;
   const store = new InMemoryDelegationRevocationStore();
-  store.link("a", "b", { childExpiresAt: exp });
-  store.revoke("a", { expiresAt: exp });
-  assert.equal(store.isRevoked("a"), true);
-  assert.equal(store.isRevoked("b"), false);
+  store.link({ parentIss: T, parentJti: "a", childIss: T, childJti: "b", childExpiresAt: exp });
+  store.revoke(T, "a", { expiresAt: exp });
+  assert.equal(store.isRevoked(T, "a"), true);
+  assert.equal(store.isRevoked(T, "b"), false);
 });
 
 test("a child linked after its ancestor was revoked is revoked immediately", () => {
   const exp = nowSeconds() + 30;
   const store = new InMemoryDelegationRevocationStore();
-  store.link("a", "b", { childExpiresAt: exp });
-  store.revokeTree("a", { expiresAt: exp });
-  store.link("b", "late-child", { childExpiresAt: exp });
-  assert.equal(store.isRevoked("late-child"), true);
+  store.link({ parentIss: T, parentJti: "a", childIss: T, childJti: "b", childExpiresAt: exp });
+  store.revokeTree(T, "a", { expiresAt: exp });
+  store.link({ parentIss: T, parentJti: "b", childIss: T, childJti: "late-child", childExpiresAt: exp });
+  assert.equal(store.isRevoked(T, "late-child"), true);
 });
 
 test("revokeTree terminates on a cyclic link graph", () => {
   const exp = nowSeconds() + 30;
   const store = new InMemoryDelegationRevocationStore();
-  store.link("a", "b", { childExpiresAt: exp });
-  store.link("b", "a", { childExpiresAt: exp });
-  store.revokeTree("a", { expiresAt: exp });
-  assert.equal(store.isRevoked("b"), true);
+  store.link({ parentIss: T, parentJti: "a", childIss: T, childJti: "b", childExpiresAt: exp });
+  store.link({ parentIss: T, parentJti: "b", childIss: T, childJti: "a", childExpiresAt: exp });
+  store.revokeTree(T, "a", { expiresAt: exp });
+  assert.equal(store.isRevoked(T, "b"), true);
 });
 
 test("each descendant's revocation lasts until its own expiry", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 3_000_000 * 1000 });
   const store = new InMemoryDelegationRevocationStore();
-  store.link("parent", "child", { childExpiresAt: 3_000_010 });
-  store.revokeTree("parent", { expiresAt: 3_000_030 });
+  store.link({ parentIss: T, parentJti: "parent", childIss: T, childJti: "child", childExpiresAt: 3_000_010 });
+  store.revokeTree(T, "parent", { expiresAt: 3_000_030 });
   t.mock.timers.setTime(3_000_015 * 1000); // past the child's exp + retention
-  assert.equal(store.isRevoked("child"), false);
-  assert.equal(store.isRevoked("parent"), true);
+  assert.equal(store.isRevoked(T, "child"), false);
+  assert.equal(store.isRevoked(T, "parent"), true);
 });
 
 // --- verify ------------------------------------------------------------------
@@ -179,7 +181,7 @@ test("each descendant's revocation lasts until its own expiry", (t) => {
 test("verify rejects a revoked token", async () => {
   const { token, publicKey, jti, exp } = await directToken();
   const store = new InMemoryRevocationStore();
-  store.revoke(jti, { expiresAt: exp });
+  store.revoke("a", jti, { expiresAt: exp });
   await assert.rejects(() => verify(token, { issuerPublicKey: publicKey, revocationStore: store }), TokenRevokedError);
 });
 
@@ -187,14 +189,14 @@ test("verify accepts a token whose jti was never revoked", async () => {
   const revoked = await directToken();
   const { token, publicKey } = await directToken();
   const store = new InMemoryRevocationStore();
-  store.revoke(revoked.jti, { expiresAt: revoked.exp });
+  store.revoke("a", revoked.jti, { expiresAt: revoked.exp });
   const claims = await verify(token, { issuerPublicKey: publicKey, revocationStore: store });
   assert.deepEqual(claims.capabilities, ["x"]);
 });
 
 test("verify without a revocation store ignores revocation", async () => {
   const { token, publicKey, jti, exp } = await directToken();
-  new InMemoryRevocationStore().revoke(jti, { expiresAt: exp });
+  new InMemoryRevocationStore().revoke("a", jti, { expiresAt: exp });
   await verify(token, { issuerPublicKey: publicKey });
 });
 
@@ -202,7 +204,7 @@ test("verify awaits an asynchronous, pluggable store", async () => {
   const { token, publicKey, jti } = await directToken();
   const store: RevocationStore = {
     revoke: async () => {},
-    isRevoked: async (candidate) => candidate === jti,
+    isRevoked: async (iss, candidate) => iss === "a" && candidate === jti,
   };
   await assert.rejects(() => verify(token, { issuerPublicKey: publicKey, revocationStore: store }), TokenRevokedError);
 });
@@ -210,7 +212,7 @@ test("verify awaits an asynchronous, pluggable store", async () => {
 test("verify checks revocation only after signature and expiry", async (t) => {
   const { token, publicKey, jti, exp } = await directToken();
   const store = new InMemoryRevocationStore();
-  store.revoke(jti, { expiresAt: exp });
+  store.revoke("a", jti, { expiresAt: exp });
 
   const parts = token.split(".");
   const tampered = `${parts[0]}.${parts[1]}.${parts[2]?.startsWith("A") ? "B" : "A"}${parts[2]?.slice(1)}`;
@@ -230,14 +232,14 @@ test("a delegated token verifies when nothing in its chain is revoked", async ()
 test("verify rejects a delegated token when its parent jti is revoked, even without a link", async () => {
   const { parent, child, registry } = await delegatedPair();
   const store = new InMemoryRevocationStore();
-  store.revoke("parent-1", { expiresAt: parse(parent).claims.exp });
+  store.revoke(ROOT_ISS, "parent-1", { expiresAt: parse(parent).claims.exp });
   await assert.rejects(() => verify(child, { registry, revocationStore: store }), TokenRevokedError);
 });
 
 test("verify rejects a delegated token that was itself revoked", async () => {
   const { child, registry } = await delegatedPair();
   const store = new InMemoryRevocationStore();
-  store.revoke("child-1", { expiresAt: parse(child).claims.exp });
+  store.revoke(DELEGATE_ISS, "child-1", { expiresAt: parse(child).claims.exp });
   await assert.rejects(() => verify(child, { registry, revocationStore: store }), TokenRevokedError);
 });
 
@@ -248,13 +250,36 @@ test("revokeTree on an upstream authorization rejects every linked descendant to
   const store = new InMemoryDelegationRevocationStore();
   // An application-level grant (e.g. an agent session) that minted the parent,
   // the parent token, and the attenuated child: three registered levels.
-  store.link("session-1", parentClaims.jti, { childExpiresAt: parentClaims.exp });
-  store.link(parentClaims.jti, childClaims.jti, { childExpiresAt: childClaims.exp });
+  store.link({ parentIss: "app:sessions", parentJti: "session-1", childIss: parentClaims.iss, childJti: parentClaims.jti, childExpiresAt: parentClaims.exp });
+  store.link({ parentIss: parentClaims.iss, parentJti: parentClaims.jti, childIss: childClaims.iss, childJti: childClaims.jti, childExpiresAt: childClaims.exp });
 
   await verify(child, { registry, revocationStore: store });
-  store.revokeTree("session-1", { expiresAt: parentClaims.exp });
+  store.revokeTree("app:sessions", "session-1", { expiresAt: parentClaims.exp });
 
-  assert.equal(store.isRevoked(parentClaims.jti), true);
-  assert.equal(store.isRevoked(childClaims.jti), true);
+  assert.equal(store.isRevoked(parentClaims.iss, parentClaims.jti), true);
+  assert.equal(store.isRevoked(childClaims.iss, childClaims.jti), true);
   await assert.rejects(() => verify(child, { registry, revocationStore: store }), TokenRevokedError);
+});
+
+test("revocations are bound to the issuer, so a copied jti is not revoked with it", () => {
+  const exp = nowSeconds() + 30;
+  const store = new InMemoryDelegationRevocationStore();
+  store.link({ parentIss: ROOT_ISS, parentJti: "mallory-grant", childIss: "agent:mallory", childJti: "victim-jti", childExpiresAt: exp });
+  store.revoke("agent:mallory", "victim-jti", { expiresAt: exp });
+  store.revokeTree(ROOT_ISS, "mallory-grant", { expiresAt: exp });
+  assert.equal(store.isRevoked("agent:mallory", "victim-jti"), true);
+  assert.equal(store.isRevoked(ROOT_ISS, "victim-jti"), false);
+  assert.notEqual(tokenKey("a", "b:c"), tokenKey("a:b", "c"));
+});
+
+test("old jti-only calls fail loudly", () => {
+  const store = new InMemoryDelegationRevocationStore() as unknown as {
+    revoke: (...args: unknown[]) => void;
+    link: (...args: unknown[]) => void;
+    isRevoked: (...args: unknown[]) => boolean;
+  };
+  const exp = nowSeconds() + 30;
+  assert.throws(() => store.revoke("jti-1", { expiresAt: exp }), TypeError);
+  assert.throws(() => store.link("parent", "child", { childExpiresAt: exp }), TypeError);
+  assert.throws(() => store.isRevoked("", "jti-1"), TypeError);
 });
