@@ -579,6 +579,11 @@ grant a verified JCT carries as one [RFC 9396](https://www.rfc-editor.org/rfc/rf
 servers can read SwarmAuth grants without learning the JCT format. It is a
 view of a token that was already verified, not a second credential.
 
+The two-scope check (§14.6) and exact-call approvals (§14.7) follow the
+closest published design, AuTHENA (Guo et al., arXiv:2612.19981), which
+carries agent scopes as RFC 9396 `authorization_details` inside OAuth. The
+object type defined here is SwarmAuth's own; it is not AuTHENA's encoding.
+
 ### 14.1 Type
 
 ```

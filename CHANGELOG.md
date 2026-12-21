@@ -69,6 +69,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   token outside it with `POLICY_VIOLATION`, so a leaked or misused signing
   key can no longer mint authority its owner was never given. In all four
   SDKs; opt-in, nothing changes for issuers without a ceiling.
+- README: an OAuth RAR section, and a related-work section citing AuTHENA
+  (Guo et al., JPMorgan Chase & Co., arXiv:2612.19981).
 - Exact-call approvals (§14.7): `ApprovalGatekeeper.request(params=...,
   amount_usd=...)` binds an approval to the capability, target, parameters
   and amount through `call_hash`, carried in approval evidence version 1.1.
