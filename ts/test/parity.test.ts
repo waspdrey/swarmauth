@@ -26,6 +26,7 @@ import {
   UnknownIssuerError,
   UsageTracker,
   attenuate,
+  usageKey,
   b64urlEncode,
   buildToken,
   checkParams,
@@ -316,6 +317,21 @@ test("siblings share the parent's budget, and a denied call charges nothing", as
   await verifyAndCheck(await child({ maxAmountUsd: 100 }), { ...opts, amount: 70 });
   await assert.rejects(verifyAndCheck(await child({ maxAmountUsd: 100 }), { ...opts, amount: 70 }), ConstraintViolationError);
   await verifyAndCheck(await child({ maxAmountUsd: 100 }), { ...opts, amount: 30 });
+});
+
+test("usage records are bound to the issuer, so a copied jti spends nothing of another grant", async () => {
+  const keys = await KeyPair.generate();
+  const victim = parse(
+    await issue({ issuerKeyPair: keys, iss: ROOT, sub: TOOL, capabilities: [TOOL], constraints: { maxCalls: 1 }, dlg: WORKER }),
+  ).claims;
+  const otherParent: CapabilityClaims = { ...victim, jti: "other-grant", constraints: { ...victim.constraints, maxCalls: 5 } };
+  const forged: CapabilityClaims = { ...victim, iss: "agent:mallory", dlg: undefined, constraints: { ...victim.constraints, maxCalls: 5 } };
+  assert.notEqual(usageKey(forged), usageKey(victim));
+  assert.notEqual(usageKey({ ...victim, iss: "a", jti: `b:${victim.jti}` }), usageKey({ ...victim, iss: "a:b" }));
+  const tracker = new UsageTracker();
+  tracker.checkAndRecordChain([otherParent, forged]);
+  tracker.checkAndRecord(victim);
+  assert.throws(() => tracker.checkAndRecord(victim), ConstraintViolationError);
 });
 
 test("parent limits need a chain-capable tracker", async () => {

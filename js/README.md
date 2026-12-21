@@ -119,7 +119,7 @@ registry.registerHolder("agent:worker", publicKeyFromSeed(workerKey));
 const claims = verify(child, { registry, audience: "tool:process_payout" });
 ```
 
-The parent's `max_calls`, `max_amount_usd` and `rate_limit_per_min` are shared by every child minted from it. `verifyAndCheck` and `guard` charge each delegated call to both the child and the parent, atomically, so a worker cannot mint ten children to spend the parent's budget ten times. This needs a tracker with `checkAndRecordChain`, which `UsageTracker` has.
+The parent's `max_calls`, `max_amount_usd` and `rate_limit_per_min` are shared by every child minted from it. When the parent declares any of those limits, `verifyAndCheck` and `guard` charge each delegated call to both the child and the parent, atomically, so a worker cannot mint ten children to spend the parent's budget ten times. That needs a tracker with `checkAndRecordChain`, which `UsageTracker` has. A parent with none of those limits is not charged; only the child's own limits are checked.
 
 `TokenIssuer` wraps a key and an optional `IssuerPolicy`, and refuses to `issue` or `attenuate` anything outside the policy.
 

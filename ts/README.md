@@ -105,9 +105,11 @@ registry.register("agent:root", rootKeys.publicBytes);
 registry.registerHolder("agent:worker", workerKeys.publicBytes); // a holder key is never a root
 ```
 
-The parent's limits are shared by every child minted from it:
+The parent's limits are shared by every child minted from it: when the
+parent declares `maxCalls`, `maxAmountUsd` or `rateLimitPerMin`,
 `verifyAndCheck` charges each delegated call to the child and the parent
 together, so a worker cannot mint siblings to multiply the parent's budget.
+A parent with none of those limits is not charged.
 A custom tracker therefore needs `checkAndRecordChain` as well as
 `checkAndRecord`. `TokenIssuer` wraps a key pair and an optional
 `IssuerPolicy` and refuses to issue or attenuate outside it.

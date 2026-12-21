@@ -24,7 +24,7 @@ export type {
   ParsedToken,
   VerifyOptions,
 } from "./token.js";
-export { UsageTracker, validatedAmount, verifyAndCheck } from "./usage.js";
+export { UsageTracker, usageKey, validatedAmount, verifyAndCheck } from "./usage.js";
 export type { UsageRecorder, VerifyAndCheckOptions } from "./usage.js";
 export { Grant, IssuerPolicy, TokenIssuer } from "./policy.js";
 export type { GrantOptions, IssuanceRequest } from "./policy.js";

@@ -32,8 +32,19 @@ interface TokenUsage {
   expiresAt: number;
 }
 
-/** Process-local usage tracker keyed by `jti`. Each call is checked against
- * every limit first and recorded only if all pass, so a denied call changes
+/** The key a usage record is filed under: the token's issuer and `jti`.
+ * A `jti` is chosen by whoever signs the token, so a delegate could copy
+ * another grant's parent `jti` into its own child and spend that parent's
+ * allowance. The issuer is authenticated by the signature and a delegate can
+ * never sign as the root issuer, so binding the record to both keeps every
+ * grant's counters out of other signers' reach. The issuer is
+ * length-prefixed so no two (iss, jti) pairs share a key. */
+export function usageKey(claims: CapabilityClaims): string {
+  return `${claims.iss.length}:${claims.iss}:${claims.jti}`;
+}
+
+/** Process-local usage tracker keyed by issuer and `jti` (see `usageKey`).
+ * Each call is checked against every limit first and recorded only if all pass, so a denied call changes
  * nothing. Use a shared implementation of `UsageRecorder` when more than one
  * process verifies the same tokens. */
 export class UsageTracker implements UsageRecorder {
@@ -44,12 +55,12 @@ export class UsageTracker implements UsageRecorder {
   }
 
   /** For a delegated token pass `[parent, child]`: every child of one parent
-   * shares the parent's `jti`, so the parent's limits are a ceiling across
+   * shares the parent's record, so the parent's limits are a ceiling across
    * all its children combined, and a delegate cannot mint N siblings to
    * multiply the parent's allowance by N. */
   checkAndRecordChain(chain: readonly CapabilityClaims[], amount = 0): void {
     if (chain.length === 0) throw new RangeError("chain must contain at least one token");
-    if (new Set(chain.map((claims) => claims.jti)).size !== chain.length) {
+    if (new Set(chain.map(usageKey)).size !== chain.length) {
       throw new ConstraintViolationError("Delegation token IDs must be distinct", "max_calls");
     }
     const spend = validatedAmount(amount);
@@ -59,13 +70,13 @@ export class UsageTracker implements UsageRecorder {
         throw new TokenExpiredError(`Token ${claims.jti} expired before its usage could be recorded`);
       }
     }
-    for (const [jti, record] of this.usage) {
-      if (record.expiresAt <= now) this.usage.delete(jti);
+    for (const [key, record] of this.usage) {
+      if (record.expiresAt <= now) this.usage.delete(key);
     }
 
     const pending: Array<[CapabilityClaims, TokenUsage, number[]]> = [];
     for (const claims of chain) {
-      const record = this.usage.get(claims.jti) ?? { calls: 0, spent: 0, timestamps: [], expiresAt: 0 };
+      const record = this.usage.get(usageKey(claims)) ?? { calls: 0, spent: 0, timestamps: [], expiresAt: 0 };
       const { maxCalls, maxAmountUsd, rateLimitPerMin } = claims.constraints;
       // Timestamps are kept only for a token with a rate limit, so a large
       // call allowance never costs a scan of its whole history.
@@ -89,7 +100,7 @@ export class UsageTracker implements UsageRecorder {
       record.spent += spend;
       if (claims.constraints.rateLimitPerMin !== null) record.timestamps = [...recent, now];
       record.expiresAt = Math.max(record.expiresAt, claims.exp + USAGE_RETENTION_AFTER_EXP_SECONDS);
-      this.usage.set(claims.jti, record);
+      this.usage.set(usageKey(claims), record);
     }
   }
 }

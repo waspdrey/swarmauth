@@ -12,7 +12,8 @@ Requires the optional `redis` extra: `pip install swarmauth[redis]`.
 
 Design notes
 ------------
-- State is keyed by the token's `jti`, exactly like `UsageTracker`.
+- State is keyed by the token's issuer and `jti` (`swarmauth.middleware.usage_key`),
+  exactly like `UsageTracker`.
 - Redis keys are given a TTL instead of being manually cleaned up: since
   every JCT expires within `swarmauth.token.MAX_TTL_SECONDS` (30s) and a
   verifier must independently reject an expired token anyway, there is never
@@ -35,6 +36,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, Sequence
 
 from swarmauth.exceptions import ConstraintViolationError
+from swarmauth.middleware import usage_key
 from swarmauth.revocation import REVOCATION_RETENTION_SECONDS
 from swarmauth.token import MAX_TTL_SECONDS, CapabilityClaims
 
@@ -69,11 +71,11 @@ class RedisUsageTracker:
         self._key_prefix = key_prefix
         self._key_ttl_seconds = key_ttl_seconds
 
-    def _hash_key(self, jti: str) -> str:
-        return f"{self._key_prefix}{jti}"
+    def _hash_key(self, claims: CapabilityClaims) -> str:
+        return f"{self._key_prefix}{usage_key(claims)}"
 
-    def _zset_key(self, jti: str) -> str:
-        return f"{self._key_prefix}{jti}:calls"
+    def _zset_key(self, claims: CapabilityClaims) -> str:
+        return f"{self._key_prefix}{usage_key(claims)}:calls"
 
     def check_and_record(self, claims: CapabilityClaims, *, amount: float = 0.0) -> None:
         self.check_and_record_chain([claims], amount=amount)
@@ -89,12 +91,12 @@ class RedisUsageTracker:
         """
         if not chain:
             raise ValueError("chain must contain at least one token")
-        if len({claims.jti for claims in chain}) != len(chain):
+        if len({usage_key(claims) for claims in chain}) != len(chain):
             raise ConstraintViolationError("Delegation token IDs must be distinct", constraint="max_calls")
-        keys = [(claims, self._hash_key(claims.jti), self._zset_key(claims.jti)) for claims in chain]
+        keys = [(claims, self._hash_key(claims), self._zset_key(claims)) for claims in chain]
         watched = [key for _claims, hash_key, zset_key in keys for key in (hash_key, zset_key)]
         if len(set(watched)) != len(watched):
-            # Distinct jtis can still collide physically (a jti ending in
+            # Distinct records can still collide physically (a jti ending in
             # ":calls" names another token's rate-limit key). A failed command
             # inside MULTI would leave the other increments applied.
             raise ConstraintViolationError("Delegation token IDs map to overlapping usage keys", constraint="max_calls")

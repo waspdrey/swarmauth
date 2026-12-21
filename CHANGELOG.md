@@ -64,6 +64,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- **Usage records are keyed by issuer and `jti`.** A delegate chooses its
+  child's `jti`, so with records keyed by `jti` alone it could copy another
+  grant's parent `jti` and spend that parent's allowance in a shared
+  tracker. Python (in-memory and Redis), TypeScript, JavaScript and Go now
+  key each record by the length-prefixed issuer plus `jti` (`usage_key`,
+  `usageKey`, `UsageKey`). Redis usage keys change format; existing
+  counters belong to tokens that expire within 30 seconds.
 - **Delegated limits are now shared.** A delegate could mint any number of
   children from one parent and spend the parent's `max_calls`,
   `max_amount_usd`, and `rate_limit_per_min` once per child, because usage

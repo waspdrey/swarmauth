@@ -226,10 +226,23 @@ class _TokenUsage:
     expires_at: float = 0.0
 
 
+def usage_key(claims: CapabilityClaims) -> str:
+    """The key a usage tracker files a token's record under: its issuer and ``jti``.
+
+    A ``jti`` alone is chosen by whoever signs the token, so a delegate could
+    sign a child whose ``jti`` copies another grant's parent and spend that
+    parent's allowance. The issuer is authenticated by the signature, and a
+    delegate can never sign as the root issuer, so binding the record to
+    both keeps every grant's counters out of every other signer's reach.
+    The issuer is length-prefixed so no two (iss, jti) pairs share a key.
+    """
+    return f"{len(claims.iss)}:{claims.iss}:{claims.jti}"
+
+
 class UsageTracker:
     """In-memory, thread-safe tracker of per-token usage for constraint enforcement.
 
-    Keyed by `jti`. This is process-local and non-durable, which fits
+    Keyed by issuer and `jti` (see `usage_key`). This is process-local and non-durable, which fits
     SwarmAuth's <=30s token lifetime -- a token can't outlive the process
     worth tracking it against. For a distributed deployment, back this with
     Redis (or similar) behind the same `check_and_record` /
@@ -241,9 +254,9 @@ class UsageTracker:
         self._lock = threading.Lock()
 
     def _purge_expired_unlocked(self, now: float) -> None:
-        expired = [jti for jti, usage in self._usage.items() if usage.expires_at <= now]
-        for jti in expired:
-            del self._usage[jti]
+        expired = [key for key, usage in self._usage.items() if usage.expires_at <= now]
+        for key in expired:
+            del self._usage[key]
 
     def check_and_record(self, claims: CapabilityClaims, *, amount: float = 0.0) -> None:
         self.check_and_record_chain([claims], amount=amount)
@@ -252,14 +265,14 @@ class UsageTracker:
         """Reserve one call against every token in `chain` together, or none.
 
         For a delegated token, pass the verified chain ``[parent, child]``.
-        Every child of one parent shares the parent's ``jti``, so the parent's
+        Every child of one parent shares the parent's record, so the parent's
         ``max_calls`` / ``max_amount_usd`` / ``rate_limit_per_min`` are a
         ceiling across all of its children combined -- a delegate cannot mint
         N siblings to multiply the parent's allowance by N.
         """
         if not chain:
             raise ValueError("chain must contain at least one token")
-        if len({claims.jti for claims in chain}) != len(chain):
+        if len({usage_key(claims) for claims in chain}) != len(chain):
             raise ConstraintViolationError("Delegation token IDs must be distinct", constraint="max_calls")
         with self._lock:
             now = time.time()
@@ -270,7 +283,7 @@ class UsageTracker:
 
             pending: list[tuple[CapabilityClaims, _TokenUsage, list[float]]] = []
             for claims in chain:
-                usage = self._usage.get(claims.jti) or _TokenUsage()
+                usage = self._usage.get(usage_key(claims)) or _TokenUsage()
                 constraints = claims.constraints
                 # Timestamps are kept only for a rate-limited token, so a large
                 # call allowance never costs a scan of its whole history.
@@ -306,7 +319,7 @@ class UsageTracker:
                 if claims.constraints.rate_limit_per_min is not None:
                     usage.call_timestamps = [*recent, now]
                 usage.expires_at = max(usage.expires_at, float(claims.exp) + _USAGE_RETENTION_AFTER_EXP_SECONDS)
-                self._usage[claims.jti] = usage
+                self._usage[usage_key(claims)] = usage
 
 
 def _stateful_limits(claims: CapabilityClaims) -> list[str]:

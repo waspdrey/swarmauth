@@ -12,7 +12,7 @@ import pytest
 
 from swarmauth.crypto import KeyPair
 from swarmauth.exceptions import ConstraintViolationError, DelegationError, MalformedTokenError
-from swarmauth.middleware import TokenIssuer, UsageTracker, guard, verify_and_check
+from swarmauth.middleware import TokenIssuer, UsageTracker, guard, usage_key, verify_and_check
 from swarmauth.registry import KeyRegistry
 from swarmauth.token import CapabilityToken, Constraints
 
@@ -181,8 +181,8 @@ def test_untracked_rate_history_is_not_kept_for_tokens_without_a_rate_limit():
     for _ in range(3):
         verify_and_check(token, issuer_public_key=kp.public_bytes, required_capability=TOOL, tracker=tracker)
     claims = CapabilityToken.parse(token)[1]
-    assert tracker._usage[claims.jti].call_timestamps == []
-    assert tracker._usage[claims.jti].call_count == 3
+    assert tracker._usage[usage_key(claims)].call_timestamps == []
+    assert tracker._usage[usage_key(claims)].call_count == 3
 
 
 def test_revocation_holds_inside_the_verifier_leeway(monkeypatch):
@@ -212,3 +212,34 @@ def test_a_subclass_that_only_overrides_check_and_record_is_refused_for_parent_l
         verify_and_check(
             child(Constraints(max_calls=1)), key_registry=registry, audience=TOOL, tracker=SharedOnlyForSingleTokens()
         )
+
+
+def test_usage_records_are_bound_to_the_issuer():
+    """A delegate signs its own child's jti, so it can copy another grant's
+    parent jti. That must not let it spend the other parent's allowance."""
+    root = KeyPair.generate()
+    victim_parent = CapabilityToken.parse(
+        CapabilityToken.issue(
+            issuer_keypair=root, iss=ROOT, sub=TOOL, capabilities=[TOOL],
+            constraints=Constraints(max_calls=1), ttl_seconds=30, dlg=WORKER,
+        )
+    )[1]
+    other_parent = victim_parent.model_copy(update={"jti": "other-grant", "constraints": Constraints(max_calls=5)})
+    forged_child = victim_parent.model_copy(
+        update={"iss": "agent:mallory", "dlg": None, "constraints": Constraints(max_calls=5)}
+    )
+    assert usage_key(forged_child) != usage_key(victim_parent)
+    tracker = UsageTracker()
+    tracker.check_and_record_chain([other_parent, forged_child])
+    tracker.check_and_record(victim_parent)  # still has its one call
+    with pytest.raises(ConstraintViolationError):
+        tracker.check_and_record(victim_parent)
+
+
+def test_usage_keys_cannot_be_forged_by_shifting_the_separator():
+    root = KeyPair.generate()
+    claims = CapabilityToken.parse(
+        CapabilityToken.issue(issuer_keypair=root, iss="a:b", sub=TOOL, capabilities=[TOOL], ttl_seconds=30)
+    )[1]
+    shifted = claims.model_copy(update={"iss": "a", "jti": f"b:{claims.jti}"})
+    assert usage_key(shifted) != usage_key(claims)

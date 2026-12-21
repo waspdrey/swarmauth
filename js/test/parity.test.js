@@ -10,6 +10,7 @@ import {
   TokenIssuer,
   UsageTracker,
   attenuate,
+  usageKey,
   b64urlEncode,
   canonicalJson,
   guard,
@@ -125,6 +126,18 @@ test("siblings share the parent's call allowance", () => {
     () => verifyAndCheck(child({ max_calls: 1 }), { registry, audience: TOOL, requiredCapability: TOOL, tracker }),
     code("CONSTRAINT_VIOLATION"),
   );
+});
+
+test("usage records are bound to the issuer, so a copied jti spends nothing of another grant", () => {
+  const victim = parse(issue({ privateKey: rootSeed, iss: ROOT, sub: TOOL, capabilities: [TOOL], constraints: { max_calls: 1 }, dlg: WORKER })).claims;
+  const otherParent = { ...victim, jti: "other-grant", constraints: { max_calls: 5 } };
+  const forged = { ...victim, iss: "agent:mallory", dlg: undefined, constraints: { max_calls: 5 } };
+  assert.notEqual(usageKey(forged), usageKey(victim));
+  assert.notEqual(usageKey({ ...victim, iss: "a", jti: `b:${victim.jti}` }), usageKey({ ...victim, iss: "a:b" }));
+  const tracker = new UsageTracker();
+  tracker.checkAndRecordChain([otherParent, forged]);
+  tracker.checkAndRecord(victim);
+  assert.throws(() => tracker.checkAndRecord(victim), code("CONSTRAINT_VIOLATION"));
 });
 
 test("siblings share the parent's budget, and a denied call charges nothing", () => {

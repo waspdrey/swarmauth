@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -356,4 +357,27 @@ func TestVerifyRejectsChildOfRevokedParent(t *testing.T) {
 	store.Revoke("parent", time.Now().Unix()+30)
 	_, err := Verify(token, options)
 	requireCode(t, err, "TOKEN_REVOKED")
+}
+
+func TestUsageRecordsAreBoundToTheIssuer(t *testing.T) {
+	one, five := int64(1), int64(5)
+	exp := time.Now().Unix() + 20
+	victim := &Claims{Iss: "agent:root", JTI: "parent-jti", Exp: exp, Constraints: Constraints{MaxCalls: &one}}
+	other := &Claims{Iss: "agent:root", JTI: "other-grant", Exp: exp, Constraints: Constraints{MaxCalls: &five}}
+	forged := &Claims{Iss: "agent:mallory", JTI: "parent-jti", Exp: exp, Constraints: Constraints{MaxCalls: &five}}
+	if UsageKey(forged) == UsageKey(victim) {
+		t.Fatal("a delegate's child shares the victim parent's usage key")
+	}
+	if UsageKey(&Claims{Iss: "a", JTI: "b:c"}) == UsageKey(&Claims{Iss: "a:b", JTI: "c"}) {
+		t.Fatal("shifting the separator forges a usage key")
+	}
+	tracker := NewMemoryUsageTracker()
+	zero := new(big.Rat)
+	if err := tracker.Reserve([]*Claims{other, forged}, zero); err != nil {
+		t.Fatal(err)
+	}
+	if err := tracker.Reserve([]*Claims{victim}, zero); err != nil {
+		t.Fatalf("victim's allowance was spent by another grant: %v", err)
+	}
+	requireCode(t, tracker.Reserve([]*Claims{victim}, zero), "CONSTRAINT_VIOLATION")
 }

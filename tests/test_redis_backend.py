@@ -27,6 +27,7 @@ redis = pytest.importorskip("redis", reason="pip install -e '.[dev,redis]' to ru
 from swarmauth.backends.redis_backend import RedisRevocationStore, RedisUsageTracker  # noqa: E402
 from swarmauth.crypto import KeyPair  # noqa: E402
 from swarmauth.exceptions import ConstraintViolationError  # noqa: E402
+from swarmauth.middleware import usage_key  # noqa: E402
 from swarmauth.token import CapabilityToken, Constraints  # noqa: E402
 
 _LIVE_REDIS_URL = os.environ.get("SWARMAUTH_TEST_REDIS_URL")
@@ -85,7 +86,7 @@ def test_budget_enforced_and_no_partial_write_on_rejection(redis_client):
         tracker.check_and_record(claims, amount=30.0)  # would total 60 > 50
 
     # The rejected call must not have moved the spent amount at all.
-    hash_key = f"swarmauth:usage:{claims.jti}"
+    hash_key = f"swarmauth:usage:{usage_key(claims)}"
     assert redis_client.hget(hash_key, "amount") == b"30"
 
 
@@ -106,8 +107,8 @@ def test_keys_get_a_ttl_matching_token_lifetime_ceiling(redis_client):
 
     tracker.check_and_record(claims)
 
-    hash_key = f"swarmauth:usage:{claims.jti}"
-    zset_key = f"swarmauth:usage:{claims.jti}:calls"
+    hash_key = f"swarmauth:usage:{usage_key(claims)}"
+    zset_key = f"swarmauth:usage:{usage_key(claims)}:calls"
     assert 0 < redis_client.ttl(hash_key) <= 330
     assert 0 < redis_client.ttl(zset_key) <= 330
 
@@ -135,7 +136,7 @@ def test_retries_on_a_genuine_watch_error_and_then_succeeds(redis_client, fake_s
     """
     tracker = RedisUsageTracker(redis_client)
     claims = _issue_and_parse(Constraints(max_calls=5))
-    hash_key = f"swarmauth:usage:{claims.jti}"
+    hash_key = f"swarmauth:usage:{usage_key(claims)}"
 
     real_pipeline = redis_client.pipeline
     interference_done = {"done": False}
@@ -245,7 +246,16 @@ def test_chain_denial_changes_no_counter(redis_client):
 def test_chain_with_overlapping_physical_keys_records_nothing(redis_client):
     tracker = RedisUsageTracker(redis_client)
     parent, (child,) = _delegated_chain(Constraints(max_calls=2), Constraints(max_calls=1), siblings=1)
-    clashing = child.model_copy(update={"jti": f"{parent.jti}:calls"})
+    clashing = child.model_copy(update={"iss": parent.iss, "jti": f"{parent.jti}:calls"})
     with pytest.raises(ConstraintViolationError):
         tracker.check_and_record_chain([parent, clashing])
     tracker.check_and_record_chain([parent, child])  # parent allowance untouched by the refusal
+
+
+def test_a_child_reusing_another_grants_parent_jti_cannot_spend_its_allowance(redis_client):
+    tracker = RedisUsageTracker(redis_client)
+    victim_parent, (victim_child,) = _delegated_chain(Constraints(max_calls=1), Constraints(max_calls=1), siblings=1)
+    other_parent, (other_child,) = _delegated_chain(Constraints(max_calls=5), Constraints(max_calls=5), siblings=1)
+    forged = other_child.model_copy(update={"iss": "agent:mallory", "jti": victim_parent.jti})
+    tracker.check_and_record_chain([other_parent, forged])
+    tracker.check_and_record_chain([victim_parent, victim_child])  # victim's allowance untouched
