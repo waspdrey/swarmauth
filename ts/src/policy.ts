@@ -139,7 +139,9 @@ function grantDenies(grant: Grant, request: IssuanceRequest): string | null {
  * Unknown own keys are carried over so `normalizeConstraints` still refuses
  * them rather than having them silently dropped. */
 function snapshotConstraints(constraints: Constraints): Constraints {
-  const copy: Record<string, unknown> = {};
+  // A null-prototype target keeps an own `__proto__` key as a plain key, so
+  // `normalizeConstraints` still sees it and refuses it.
+  const copy: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
   for (const name of Object.keys(constraints)) copy[name] = (constraints as Record<string, unknown>)[name];
   const { maxCalls, maxAmountUsd, rateLimitPerMin, allowedParams } = constraints;
   if (maxCalls !== undefined) copy.maxCalls = maxCalls;

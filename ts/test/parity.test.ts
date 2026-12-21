@@ -417,6 +417,9 @@ test("TokenIssuer keeps limits declared as getters on a class instance", async (
     new TokenIssuer(keys).issue({ iss: ROOT, sub: TOOL, capabilities: [TOOL], constraints: { maxCals: 1 } as unknown as Constraints }),
     TypeError,
   );
+  const protoKey = JSON.parse('{"__proto__":null}') as Constraints;
+  await assert.rejects(new TokenIssuer(keys).issue({ iss: ROOT, sub: TOOL, capabilities: [TOOL], constraints: protoKey }), TypeError);
+  await assert.rejects(issuer.attenuate(parent, { iss: WORKER, capabilities: [TOOL], constraints: protoKey }), TypeError);
 });
 
 test("attenuate refuses a child that expired while it was being linked", async (t) => {
