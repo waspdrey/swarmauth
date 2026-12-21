@@ -381,9 +381,7 @@ function verifyCore(token, options, holder) {
   verifyKidAndSignature(header, claims, signingInput, signature, { ...options, holder });
   const now = options.now ?? Math.floor(Date.now() / 1000);
   checkLifetime({ iat: claims.iat, exp: claims.exp, leewaySeconds: resolveLeeway(options), now });
-  if (syncRevoked(options.revocationStore, claims.jti)) fail("TOKEN_REVOKED", `Token '${claims.jti}' has been revoked`);
-  const ceiling = options.registry?.ceilingFor(claims.iss);
-  if (ceiling) assertWithinCeiling(claims, ceiling);
+  if (syncRevoked(options.revocationStore, claims.iss, claims.jti)) fail("TOKEN_REVOKED", `Token '${claims.jti}' has been revoked`);
   const ceiling = options.registry?.ceilingFor(claims.iss);
   if (ceiling) assertWithinCeiling(claims, ceiling);
   return claims;
