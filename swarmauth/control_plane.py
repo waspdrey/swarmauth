@@ -10,11 +10,12 @@ import json
 import sqlite3
 import threading
 from dataclasses import dataclass
-from typing import Literal, Optional, Sequence
+from typing import Any, Literal, Optional, Sequence
 
 from swarmauth.events import AuthorizationDecision
 from swarmauth.exceptions import ControlPlaneAccessError
 from swarmauth.registry import KeyRegistry
+from swarmauth.revocation import RevocationStore
 
 
 @dataclass(frozen=True)
@@ -76,6 +77,11 @@ class TenantControlPlane:
         self._require(principal, "auditor")
         return self.store.decisions(**kwargs)  # type: ignore[arg-type]
 
+    def introspect(self, principal: Principal, token: str) -> dict[str, Any]:
+        """RFC 7662 introspection for a resource server or gateway of this tenant."""
+        self._require(principal, "introspector")
+        return self.store.introspect(token)
+
 
 @dataclass(frozen=True)
 class AgentRecord:
@@ -97,6 +103,10 @@ class ControlPlane:
 
     def __init__(self) -> None:
         self.registry = KeyRegistry()
+        # Optional, set by the deployment: a shared revocation store consulted
+        # by introspection, and the OAuth issuer URL returned as `iss`.
+        self.revocation_store: Optional[RevocationStore] = None
+        self.introspection_issuer: Optional[str] = None
         self._agents: dict[str, AgentRecord] = {}
         self._tools: dict[str, ToolRecord] = {}
         self._decisions: list[AuthorizationDecision] = []
@@ -144,6 +154,22 @@ class ControlPlane:
     def agents(self) -> list[AgentRecord]:
         with self._lock:
             return list(self._agents.values())
+
+    def introspect(self, token: str) -> dict[str, Any]:
+        """RFC 7662 response for `token` against this control plane's trust state.
+
+        See `swarmauth.introspection.introspect`. Callers must be
+        authenticated: use `TenantControlPlane.introspect` or the HTTP
+        app's `POST /introspect`, never an open endpoint.
+        """
+        from swarmauth.introspection import introspect
+
+        return introspect(
+            token,
+            key_registry=self.registry,
+            revocation_store=self.revocation_store,
+            issuer=self.introspection_issuer,
+        )
 
     def tools(self) -> list[ToolRecord]:
         with self._lock:

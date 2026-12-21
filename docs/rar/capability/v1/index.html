@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SwarmAuth capability authorization_details type (v1)</title>
+<meta name="description" content="RFC 9396 authorization_details type for SwarmAuth capability grants." />
+<link rel="icon" href="data:,">
+<style>
+  :root { --fg: #1a1a1a; --bg: #fff; --muted: #5b6270; --border: #e2e5ea; --code-bg: #f4f6f8; --accent: #2f6fed; }
+  @media (prefers-color-scheme: dark) {
+    :root { --fg: #e8eaed; --bg: #14161a; --muted: #9aa2b1; --border: #2b2f38; --code-bg: #1c1f26; --accent: #7aa2ff; }
+  }
+  body { margin: 0; background: var(--bg); color: var(--fg); font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 32px 16px 96px; }
+  a { color: var(--accent); }
+  code, pre { background: var(--code-bg); border-radius: 4px; font-size: 14px; }
+  code { padding: 1px 4px; }
+  pre { padding: 12px; overflow-x: auto; border: 1px solid var(--border); }
+  table { border-collapse: collapse; width: 100%; font-size: 14px; }
+  th, td { border-bottom: 1px solid var(--border); padding: 6px 8px; text-align: left; vertical-align: top; }
+  .muted { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+<p class="muted"><a href="../../../">SwarmAuth</a> / RAR type</p>
+<h1>SwarmAuth capability <code>authorization_details</code> type, v1</h1>
+<p>This URI identifies the <a href="https://www.rfc-editor.org/rfc/rfc9396.html">RFC 9396</a>
+<code>authorization_details</code> type that carries a SwarmAuth capability grant:</p>
+<pre>https://waspdrey.github.io/swarmauth/rar/capability/v1</pre>
+<p>The normative definition is <a href="../../../SPEC.md">SPEC.md §14</a>. The
+<a href="schema.json">JSON Schema</a> describes the object's shape.</p>
+
+<h2>Example</h2>
+<pre>{
+  "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+  "locations": ["tool:process_payout"],
+  "actions": ["tool:process_payout", "tool:read_invoice"],
+  "limits": {
+    "max_calls": 1,
+    "max_amount": {"currency": "USD", "amount": "1000.0"},
+    "rate_limit_per_min": 5
+  },
+  "params": {"destination_account": "acct_123"}
+}</pre>
+
+<h2>Rules in short</h2>
+<table>
+  <tr><th>Rule</th><th>Why</th></tr>
+  <tr><td>Exactly one object of this type per token or response.</td><td>Limits are shared by every capability in a token; two objects would read as two budgets.</td></tr>
+  <tr><td>Unknown fields at any level reject the object.</td><td>A verifier must not ignore a restriction it does not understand.</td></tr>
+  <tr><td><code>actions</code> match exactly, or by a <code>prefix:*</code> wildcard.</td><td>SwarmAuth's capability naming (SPEC.md §6).</td></tr>
+  <tr><td><code>amount</code> is a plain decimal string, compared as a double.</td><td>Keeps JSON number formatting out of the comparison.</td></tr>
+  <tr><td><code>limits</code> hold only at a verifier sharing SwarmAuth's usage tracker.</td><td>A gateway that only reads them must forward the call to a SwarmAuth verifier.</td></tr>
+  <tr><td>A token carrying this object still expires within 30 seconds.</td><td>SwarmAuth's lifetime ceiling; RAR has none.</td></tr>
+</table>
+<p class="muted">Shared test vectors: <code>spec/test-vectors/rar-vectors.json</code> in the
+<a href="https://github.com/waspdrey/swarmauth">repository</a>.</p>
+</main>
+</body>
+</html>

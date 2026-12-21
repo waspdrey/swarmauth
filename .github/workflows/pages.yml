@@ -37,6 +37,9 @@ jobs:
           cp docs/.nojekyll _site/.nojekyll
           cp README.md _site/README.md
           cp SPEC.md _site/SPEC.md
+          # RFC 9396 type URI: https://waspdrey.github.io/swarmauth/rar/capability/v1
+          mkdir -p _site/rar/capability/v1
+          cp docs/rar/capability/v1/index.html docs/rar/capability/v1/schema.json _site/rar/capability/v1/
 
       - uses: actions/upload-pages-artifact@v3
         with:

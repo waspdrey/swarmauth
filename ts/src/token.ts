@@ -19,6 +19,7 @@ import {
   UnknownIssuerError,
 } from "./errors.js";
 import type { DelegationRevocationStore, RevocationStore } from "./revocation.js";
+import { assertWithinCeiling, validateCeiling, type RarGrant } from "./rar.js";
 
 export const TOKEN_TYPE = "JCT";
 export const ALG = "EdDSA";
@@ -329,12 +330,16 @@ export interface VerifyOptions {
 export class KeyRegistry {
   private readonly roots = new Map<string, Uint8Array[]>();
   private readonly holders = new Map<string, Uint8Array[]>();
+  private readonly ceilings = new Map<string, RarGrant>();
 
   /** Trust `publicKey` for `iss`. By default it becomes the only trusted
    * key. With `{ rotate: true }` it is added ahead of the existing keys, so
-   * tokens signed by the old key keep verifying until it is revoked. */
-  register(iss: string, publicKey: Uint8Array, options: { rotate?: boolean } = {}): void {
+   * tokens signed by the old key keep verifying until it is revoked.
+   * `ceiling`, when given, is also set as the issuer's ceiling; omitting it
+   * keeps any ceiling already set. */
+  register(iss: string, publicKey: Uint8Array, options: { rotate?: boolean; ceiling?: RarGrant } = {}): void {
     const key = copyKey(publicKey);
+    if (options.ceiling) this.ceilings.set(iss, validateCeiling(options.ceiling));
     const existing = this.roots.get(iss);
     if (options.rotate && existing?.length) {
       this.roots.set(iss, [key, ...existing.filter((item) => !sameKey(item, key))]);
@@ -346,8 +351,9 @@ export class KeyRegistry {
   /** Trust `publicKey` to sign one attenuated child for `iss`. Holder keys
    * are never roots of trust: a token with no `prf` is never accepted under
    * one. */
-  registerHolder(iss: string, publicKey: Uint8Array): void {
+  registerHolder(iss: string, publicKey: Uint8Array, options: { ceiling?: RarGrant } = {}): void {
     const key = copyKey(publicKey);
+    if (options.ceiling) this.ceilings.set(iss, validateCeiling(options.ceiling));
     const existing = (this.holders.get(iss) ?? []).filter((item) => !sameKey(item, key));
     this.holders.set(iss, [key, ...existing]);
   }
@@ -362,10 +368,24 @@ export class KeyRegistry {
     removeKey(this.holders, iss, publicKey);
   }
 
-  /** Stop trusting every root and holder key for `iss`. */
+  /** Stop trusting every root and holder key for `iss`, and drop its ceiling. */
   revokeIssuer(iss: string): void {
     this.roots.delete(iss);
     this.holders.delete(iss);
+    this.ceilings.delete(iss);
+  }
+
+  /** Register the most `iss` may ever authorize (SPEC.md §14.6): a parsed
+   * SwarmAuth authorization_details object. With one set, `verify` rejects
+   * any token for `iss` (root or holder) that does not fit inside it, with
+   * PolicyViolationError. `null` removes it. */
+  setCeiling(iss: string, ceiling: RarGrant | null): void {
+    if (ceiling === null) this.ceilings.delete(iss);
+    else this.ceilings.set(iss, validateCeiling(ceiling));
+  }
+
+  ceilingFor(iss: string): RarGrant | undefined {
+    return this.ceilings.get(iss);
   }
 
   isKnown(iss: string): boolean {
@@ -524,6 +544,8 @@ async function verifyCore(token: string, options: VerifyOptions, holder: boolean
   await verifySignatureAndKid(header, claims, signingInput, signature, options, holder);
   checkLifetime(claims, leewaySeconds, label);
   await assertNotRevoked(claims, options);
+  const ceiling = options.registry?.ceilingFor(claims.iss);
+  if (ceiling) assertWithinCeiling(claims, ceiling);
   return claims;
 }
 

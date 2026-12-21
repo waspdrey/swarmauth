@@ -214,3 +214,29 @@ test-framework dependency either) -- including the temporal/leeway boundary
 cases, using `node:test`'s built-in `Date` mocking rather than real sleeps --
 and [`test/revocation.test.ts`](test/revocation.test.ts) for the revocation
 stores and their use in `verify`.
+
+## OAuth RAR and issuer ceilings
+
+`toAuthorizationDetails(claims)` publishes a verified token's grant as one
+RFC 9396 `authorization_details` object (SPEC.md §14). It is async because
+Web Crypto hashes the parent of a delegated child.
+`fromAuthorizationDetails(value)` parses an object, or picks the SwarmAuth
+object out of an array.
+
+A parsed object can also be an issuer's ceiling. With one registered,
+`verify` rejects any token for that issuer that does not fit inside it, with
+`PolicyViolationError`:
+
+```ts
+import { KeyRegistry, RAR_TYPE, fromAuthorizationDetails } from "@swarmauth/core";
+
+const registry = new KeyRegistry();
+registry.register("agent:buyer", buyerPublicKey, {
+  ceiling: fromAuthorizationDetails({
+    type: RAR_TYPE,
+    locations: ["tool:payments"],
+    actions: ["payment:send"],
+    limits: { max_amount: { currency: "USD", amount: "100.0" } },
+  }),
+});
+```

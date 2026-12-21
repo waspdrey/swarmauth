@@ -169,6 +169,12 @@ Given a token string `T` and an expected audience `A`, a verifier MUST:
 9. If a revocation store was supplied, reject if `claims.jti` is revoked
    (§9). This step is skipped when the verifier passes no revocation
    store — revocation is opt-in, not required to verify a token.
+
+   9a. If the verifier's trust store holds a ceiling for `claims.iss`
+   (§14.6), reject with `POLICY_VIOLATION` unless the token fits inside
+   it. This step is skipped for an issuer with no ceiling. For a delegated
+   token it runs for the child's issuer here and for the parent's issuer
+   when step 10 verifies the parent.
 10. Delegation (§12). If `prf` is set, the parent token is verified through
     steps 1–9 and attenuation is enforced. If `dlg` is set and `prf` is
     absent, reject: the token is not an execution credential.
@@ -188,7 +194,8 @@ Given a token string `T` and an expected audience `A`, a verifier MUST:
     call's parameters were not supplied, reject.
 
 Steps 1–11 are pure functions of the token (plus, for step 9, the
-revocation store's current state, and for step 10, the parent token) and
+revocation store's current state, for step 9a, the registered ceiling, and
+for step 10, the parent token) and
 require no per-call local policy. Steps 12–14 require the verifier's local
 policy (what capability does *this* call require?) and, for constraints, a
 stateful tracker.
@@ -275,6 +282,15 @@ WIMSE, and Entra adapters MUST validate external credentials before mapping
 their scopes into SwarmAuth capabilities; the reference adapters deliberately
 require a deployment-supplied validation callback.
 
+Approval evidence version 1.1 adds `call_hash` (§14.7), which binds the
+reviewed intent to the exact call: capability, target, every parameter, and
+the amount. A consequence boundary MUST recompute the hash from the final
+call and reject a mismatch, and MUST reject 1.1 evidence whose token does
+not pin every approved parameter. Version 1.0 evidence, which has no
+`call_hash`, still parses and still verifies against its store; the
+reference `FinalConsequenceAuthorizer` refuses it unless the deployment
+opts in with `allow_unbound_approvals=True`.
+
 Pinned parameter comparisons preserve JSON types: booleans do not equal
 integers. Non-finite numbers and values that cannot be represented as
 canonical JSON are rejected. A final consequence carrying
@@ -320,7 +336,8 @@ concreteness, not as the normative name:
 | `CAPABILITY_VIOLATION` | `CapabilityViolationError` | Required capability not in `capabilities`. |
 | `CONSTRAINT_VIOLATION` | `ConstraintViolationError` | `max_calls`, `max_amount_usd`, `rate_limit_per_min`, or `allowed_params` would be violated, including a stateful limit with no usage tracker. |
 | `DELEGATION_VIOLATION` | `DelegationError` | Attenuation widens the parent, the chain is longer than one hop, or a delegable token is presented as an execution credential (§12). |
-| `POLICY_VIOLATION` | `PolicyViolationError` | Raised at issuance, not verification: the request is outside the issuer's configured grant. |
+| `POLICY_VIOLATION` | `PolicyViolationError` | At issuance: the request is outside the issuer's configured grant. At verification (§4 step 9a): the token is outside the ceiling registered for its issuer. |
+| `INVALID_AUTHORIZATION_DETAILS` | `AuthorizationDetailsError` | Not raised while verifying a JCT. An RFC 9396 `authorization_details` object of the SwarmAuth type is malformed, has unknown fields, or an array holds zero or several such objects (§14). |
 
 `spec/test-vectors/vectors.json` (see [spec/test-vectors/README.md](spec/test-vectors/README.md))
 gives signed tokens and expected outcomes keyed by these same codes, so an
@@ -550,3 +567,198 @@ This is `0.1.0-draft`, the MVP surface. Backwards-incompatible changes to
 the header/claims schema will bump the `typ` value away from `"JCT"` (or
 introduce a versioned successor, e.g. `"JCT2"`) so that old and new
 verifiers never silently misinterpret each other's tokens.
+
+The OAuth RAR profile (§14) adds no claim and changes no signed byte, so it
+does not change the protocol version.
+
+## 14. OAuth Rich Authorization Requests Profile
+
+The JCT stays SwarmAuth's execution credential. This profile publishes the
+grant a verified JCT carries as one [RFC 9396](https://www.rfc-editor.org/rfc/rfc9396.html)
+`authorization_details` object, so OAuth gateways and authorization
+servers can read SwarmAuth grants without learning the JCT format. It is a
+view of a token that was already verified, not a second credential.
+
+### 14.1 Type
+
+```
+https://waspdrey.github.io/swarmauth/rar/capability/v1
+```
+
+RFC 9396 §2.1 recommends a collision-resistant URI under a domain the
+definer controls; this is the project's GitHub Pages site. The JSON Schema
+is `spec/rar/capability-v1.schema.json`, also served under that URI.
+
+### 14.2 Object
+
+```json
+{
+  "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+  "locations": ["tool:process_payout"],
+  "actions": ["tool:process_payout", "tool:read_invoice"],
+  "limits": {
+    "max_calls": 1,
+    "max_amount": {"currency": "USD", "amount": "1000.0"},
+    "rate_limit_per_min": 5
+  },
+  "params": {"destination_account": "acct_123"},
+  "delegation": {"may_delegate_to": "agent:worker-02"},
+  "parent": {"iss": "agent:requester-01", "jti": "<parent jti>", "token_hash": "<sha256 hex>"},
+  "approval": {"required": true, "call_hash": "<sha256 hex>"},
+  "purpose": "Pay an approved supplier invoice",
+  "accountable_owner": "role:finance-controller",
+  "exclusions": ["tool:delete_invoice"]
+}
+```
+
+| Field | JCT source | Notes |
+|---|---|---|
+| `locations` | `sub` | One entry in a projection. May be absent only in a ceiling (§14.6), meaning any audience. Entries may use `prefix:*` in a ceiling. |
+| `actions` | `capabilities` | Required, non-empty, no duplicates. Matching is §6: exact, or a `prefix:*` wildcard. |
+| `limits.max_calls`, `limits.rate_limit_per_min` | same constraints | Integers ≥ 1. Absent when unset. |
+| `limits.max_amount` | `max_amount_usd` | `currency` is always `USD`. `amount` is a decimal string (§14.3). |
+| `params` | `allowed_params` | Absent when empty. Typed equality: `true` never equals `1`. |
+| `delegation.may_delegate_to` | `dlg` | Present only on a delegable root. |
+| `parent` | `prf` | `iss` and `jti` of the parent JCT, and the SHA-256 hex of its compact serialization (the same hash as the envelope's `parent_token_hash`). For audit: it does not prove attenuation, which only the JCT chain can (§12). |
+| `approval` | none | Added by the issuer after a human approved the exact call (RFC 9396 §7.1 enrichment; §14.7). `required` MUST be `true` when present; `call_hash` is SHA-256 hex. |
+| `purpose`, `accountable_owner`, `exclusions` | none | Envelope governance fields (§5.1), supplied by the caller of the projection. |
+
+`iat`, `exp` and `jti` are not part of the object. They belong at the top
+level of an introspection response or access token (RFC 9396 §9).
+
+### 14.3 Rules
+
+1. A token or response carries exactly one object of this type. Limits are
+   shared by every capability in a token, and RFC 9396 §2.2 reads separate
+   objects as separate grants, so one object per capability would let a
+   gateway count a budget per tool. A parser given an array MUST ignore
+   objects of other types and MUST reject zero or several SwarmAuth objects.
+2. Unknown fields at any level reject the whole object. RFC 9396 §5 already
+   asks this of an authorization server; this type asks it of every parser.
+3. A token that carries this object MUST still satisfy `exp - iat <= 30`.
+   RAR has no lifetime rule, so the type carries SwarmAuth's.
+4. `amount` is the shortest decimal string that round-trips to the IEEE-754
+   double, in positional notation, with at least one digit after the point
+   (`1000.0`, `0.1`, `0.00001`). Parsers accept only
+   `^(0|[1-9][0-9]*)(\.[0-9]+)?$` and compare amounts as doubles. Strings
+   keep JSON number formatting out of the comparison and avoid the JCT's
+   Python-`repr` float rule outside the JCT.
+5. Strings compare exactly, with no normalization (RFC 9396 §12).
+6. An object cannot carry both `delegation` and `parent` (§12: a child
+   cannot redelegate).
+
+### 14.4 Claim names
+
+JCT `iss` is the calling agent and JCT `sub` is the target. In OAuth, JWT
+`iss` is the authorization server and JWT `sub` is the principal. Every
+OAuth-facing output renames them: JCT `iss` becomes `client_id`, JCT `sub`
+becomes `aud` and `locations`. JWT `sub` is never filled from JCT `sub`, and
+JWT `iss`, when present, is the deployment's issuer URL.
+
+### 14.5 Introspection
+
+An RFC 7662 introspection response for a JCT that passes §4 steps 1–10
+(including 9a) is:
+
+```json
+{
+  "active": true,
+  "iss": "https://swarmauth.example.com",
+  "client_id": "agent:requester-01",
+  "aud": "tool:process_payout",
+  "iat": 1700000000,
+  "exp": 1700000030,
+  "jti": "...",
+  "token_type": "JCT",
+  "authorization_details": [ { "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1", "...": "..." } ]
+}
+```
+
+`authorization_details` sits at the top level of the response (RFC 9396
+§9.2). Any failure, including a delegable token presented as a credential,
+returns `{"active": false}` and nothing else, so the endpoint does not
+explain refusals. The endpoint MUST authenticate its callers (RFC 7662
+§2.1). Introspection does not consume usage.
+
+`limits` hold only at a verifier that shares the usage tracker keyed by
+`iss` and `jti` (§10). A gateway that reads `limits` without enforcing them
+through that tracker gives false confidence; it MUST forward the call to a
+SwarmAuth verifier, which enforces them (§4 step 14).
+
+The reference SDK serves this as `ControlPlane.introspect` and as
+`POST /introspect` (form-encoded `token`, or JSON) on `ControlPlaneHTTPApp`,
+for principals with the `introspector` role.
+
+### 14.6 Issuer ceiling (two-scope check)
+
+`IssuerPolicy` is checked when the issuer signs, inside the issuer
+process. A verifier otherwise trusts whatever a registered key signs, so a
+leaked or tricked signing key can mint any capability. A ceiling closes
+that gap: the verifier's trust store registers, next to an issuer's key, the
+most that issuer may ever authorize, as a SwarmAuth object (§14.2), for
+example the identity `authorization_details` an upstream OAuth server
+issued to that agent.
+
+At §4 step 9a a token for an issuer with a ceiling MUST be rejected with
+`POLICY_VIOLATION` unless:
+
+1. `ceiling.locations` is absent, or covers `sub` (exact or `prefix:*`).
+2. Every capability is covered by `ceiling.actions`, and no capability
+   overlaps `ceiling.exclusions` (either one covers the other).
+3. Every numeric ceiling limit is present on the token and less than or
+   equal to the ceiling's; an absent ceiling limit leaves that axis open.
+4. Every ceiling `params` pin is present on the token with an equal value.
+5. If the token has `dlg`, it equals `ceiling.delegation.may_delegate_to`.
+
+These are the §12 attenuation rules against the ceiling instead of a
+parent. Every call a token authorizes already fits the token (steps
+12–14), so a token inside the ceiling authorizes only calls inside the
+ceiling: the verifier checks both scopes and accepts only if both allow. A
+ceiling applies to root and holder keys alike. It cannot carry `parent` or
+`approval.call_hash`, which describe one token or one call. Rotating or
+re-registering a key keeps the ceiling; revoking the issuer drops it.
+
+The reference SDKs expose this as `KeyRegistry.register(..., ceiling=)`,
+`register_holder(..., ceiling=)` and `set_ceiling` (Python),
+`register(..., { ceiling })` and `setCeiling` (TypeScript, JavaScript), and
+`Registry.SetCeiling` (Go).
+
+### 14.7 Exact-call approvals
+
+A human approval should cover the exact call, not a description of it.
+
+```
+call_hash = SHA-256 hex of canonical JSON
+  {"amount_usd": <float or null>, "capability": ..., "params": {...}, "target": ...}
+```
+
+Canonical JSON here is §3.4's (sorted keys, no whitespace, ASCII escapes).
+An approval requested with call parameters carries `call_hash` in its
+reviewed intent and in its evidence (version 1.1). At the consequence
+boundary (§5.1) the hash is recomputed from the final call; a mismatch is a
+`CONSTRAINT_VIOLATION`, and so is a 1.1 approval whose token does not pin
+every approved parameter in `allowed_params`, so the JCT and the approval
+agree. The existing `max_calls = 1` rule and consequence store keep it
+single-use. The issuer exposes the hash to OAuth as `approval.call_hash`.
+
+### 14.8 Inbound adapter
+
+`OAuthDelegationAdapter` reads a validated upstream token's
+`authorization_details` as well as its `scope`. A SwarmAuth object whose
+`locations` cover the requested target contributes its `actions`, and its
+limits and pins bound the whole issued JCT: caller constraints may narrow
+them and never widen them. Objects of other types are grants for other
+resource servers and are ignored. `OAuthDelegationAdapter.ceiling` returns
+the same object, ready to register as the agent's ceiling (§14.6).
+
+### 14.9 Vectors
+
+`spec/test-vectors/rar-vectors.json` holds projection, parsing, amount and
+ceiling cases. The Python, TypeScript, JavaScript and Go SDKs each check
+themselves against it on every test run. Regenerate it with
+`python scripts/generate_rar_vectors.py`.
+
+Not in this profile yet: an `at+jwt` access token (RFC 9068) carrying the
+object, with DPoP binding (RFC 9449). It would be a second signature over
+different bytes with the same `jti`, and is worth building only once a
+gateway needs self-contained tokens.

@@ -16,6 +16,7 @@ from swarmauth.approvals import (
     SMTPEmailChannel,
     SQLiteApprovalStore,
     WebhookApprovalChannel,
+    call_hash,
 )
 from swarmauth.consequence import FinalConsequenceAuthorizer, FinalConsequenceDecision, InMemoryConsequenceStore
 from swarmauth.control_plane import AgentRecord, ControlPlane, Principal, SQLiteControlPlane, TenantControlPlane, ToolRecord
@@ -26,6 +27,7 @@ from swarmauth.events import AuthorizationDecision, DecisionSink, JsonlDecisionS
 from swarmauth.exceptions import (
     ApprovalError,
     AudienceMismatchError,
+    AuthorizationDetailsError,
     CapabilityViolationError,
     ConstraintViolationError,
     ControlPlaneAccessError,
@@ -46,6 +48,7 @@ from swarmauth.identity import (
     ExecutionIdentityVerifier,
     VerifiedExecutionIdentity,
 )
+from swarmauth.introspection import introspect
 from swarmauth.middleware import (
     TokenIssuer,
     UsageTracker,
@@ -59,6 +62,14 @@ from swarmauth.middleware import (
 )
 from swarmauth.oidc import OIDCPrincipalResolver
 from swarmauth.policy import Grant, IssuerPolicy
+from swarmauth.rar import (
+    RAR_TYPE,
+    ParentRef,
+    RarGrant,
+    assert_within_ceiling,
+    from_authorization_details,
+    to_authorization_details,
+)
 from swarmauth.receipts import (
     EvidenceKind,
     ReceiptClaims,
@@ -133,6 +144,15 @@ __all__ = [
     "AudienceMismatchError",
     "PolicyViolationError",
     "DelegationError",
+    "AuthorizationDetailsError",
+    "RAR_TYPE",
+    "RarGrant",
+    "ParentRef",
+    "to_authorization_details",
+    "from_authorization_details",
+    "assert_within_ceiling",
+    "introspect",
+    "call_hash",
     "RevocationStore",
     "InMemoryRevocationStore",
     "InMemoryDelegationRevocationStore",

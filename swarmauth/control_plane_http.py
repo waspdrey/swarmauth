@@ -71,6 +71,10 @@ class ControlPlaneHTTPApp:
                     capabilities=tuple(str(item) for item in body["capabilities"]),
                 )
                 return self._respond(start_response, 201, asdict(tool_record))
+            if method == "POST" and path == "/introspect":
+                # RFC 7662 §2.1: form-encoded `token`; JSON is also accepted.
+                token = self._introspection_token(environ)
+                return self._respond(start_response, 200, scoped.introspect(principal, token))
             if method == "DELETE" and path.startswith("/agents/") and path.count("/") == 2:
                 scoped.revoke_agent(principal, path.split("/", 2)[2])
                 return self._respond(start_response, 204, None)
@@ -98,6 +102,21 @@ class ControlPlaneHTTPApp:
             raise ValueError("JSON body must be an object")
         return value
 
+    @staticmethod
+    def _introspection_token(environ: Mapping[str, Any]) -> str:
+        content_type = str(environ.get("CONTENT_TYPE", "")).split(";", 1)[0].strip().lower()
+        length = int(environ.get("CONTENT_LENGTH", "0") or "0")
+        raw = environ["wsgi.input"].read(length)
+        if content_type == "application/json":
+            body = json.loads(raw)
+            token = body.get("token") if isinstance(body, dict) else None
+        else:
+            values = parse_qs(raw.decode("utf-8"), keep_blank_values=True).get("token", [])
+            token = values[0] if len(values) == 1 else None
+        if not isinstance(token, str) or not token:
+            raise ValueError("introspection requires exactly one token parameter")
+        return token
+
     def _store_for(self, tenant_id: str) -> ControlPlane:
         store = self._store_for_tenant(tenant_id)
         if not isinstance(store, ControlPlane):
@@ -113,6 +132,10 @@ class ControlPlaneHTTPApp:
         }[status]
         start_response(
             f"{status} {phrase}",
-            [("Content-Type", "application/json"), ("Content-Length", str(len(body)))],
+            [
+                ("Content-Type", "application/json"),
+                ("Content-Length", str(len(body))),
+                ("Cache-Control", "no-store"),
+            ],
         )
         return [body]
