@@ -175,8 +175,8 @@ test("attenuate links children so revoking the parent tree revokes them", async 
   const child = await attenuate({ issuerKeyPair: workerKeys, parent, iss: WORKER, capabilities: [TOOL], revocationStore: store });
   const childClaims = parse(child).claims;
   const parentClaims = parse(parent).claims;
-  store.revokeTree(parentClaims.jti, { expiresAt: parentClaims.exp });
-  assert.equal(store.isRevoked(childClaims.jti), true);
+  store.revokeTree(parentClaims.iss, parentClaims.jti, { expiresAt: parentClaims.exp });
+  assert.equal(store.isRevoked(childClaims.iss, childClaims.jti), true);
   await assert.rejects(verify(child, { registry, revocationStore: store }), TokenRevokedError);
   await assert.rejects(
     attenuate({ issuerKeyPair: workerKeys, parent, iss: WORKER, capabilities: [TOOL], revocationStore: store }),

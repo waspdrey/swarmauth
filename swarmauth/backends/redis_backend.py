@@ -15,8 +15,8 @@ Design notes
 - State is keyed by the token's issuer and `jti` (`swarmauth.middleware.usage_key`),
   exactly like `UsageTracker`. Earlier releases keyed it by `jti` alone, and
   the two formats are not read together. When upgrading, stop every old
-  verifier and wait at least 33 seconds (the 30s lifetime ceiling plus the
-  2s leeway, rounded up) before an upgraded verifier accepts tokens; a new
+  verifier and wait at least 35 seconds (the 30s lifetime ceiling, 2s of
+  leeway at each end, plus 1s) before an upgraded verifier accepts tokens; a new
   `key_prefix` does not shorten that wait. Otherwise a `max_calls=1` token
   spent on an old verifier could be accepted once more by an upgraded one
   until it expires.
@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, Sequence
 
 from swarmauth.exceptions import ConstraintViolationError
 from swarmauth.middleware import usage_key
-from swarmauth.revocation import REVOCATION_RETENTION_SECONDS
+from swarmauth.revocation import REVOCATION_RETENTION_SECONDS, token_key
 from swarmauth.token import MAX_TTL_SECONDS, CapabilityClaims
 
 if TYPE_CHECKING:
@@ -175,9 +175,18 @@ class RedisUsageTracker:
 class RedisRevocationStore:
     """Redis-backed token revocation shared by every verifier process.
 
-    A revoked token ID is stored through its signed expiry plus the verifier
+    A revoked token, keyed by issuer and ``jti`` (``token_key``), is stored
+    through its signed expiry plus the verifier
     leeway (`REVOCATION_RETENTION_SECONDS`), so the store remains bounded
     without a background cleanup job.
+
+    Earlier releases keyed revocations by ``jti`` alone, and the two formats
+    are not read together. Before upgraded verifiers accept traffic, revoke
+    again every token that must stay revoked, or stop every old verifier and
+    wait at least 35 seconds. Revocations of ``FinalConsequenceAuthorizer``
+    envelopes last until each envelope's own ``expires_at``, which can be
+    later, so revoke those again rather than wait. A rollback loses every
+    revocation made in the new format the same way.
     """
 
     def __init__(self, client: "redis_module.Redis", *, key_prefix: str = "swarmauth:revoked:") -> None:
@@ -186,14 +195,15 @@ class RedisRevocationStore:
         self._redis = client
         self._key_prefix = key_prefix
 
-    def revoke(self, jti: str, *, expires_at: int) -> None:
+    def revoke(self, iss: str, jti: str, *, expires_at: int) -> None:
+        key = self._key(iss, jti)
         ttl_seconds = math.ceil(expires_at + REVOCATION_RETENTION_SECONDS - time.time())
         if ttl_seconds <= 0:
             return
-        self._redis.set(self._key(jti), "1", ex=ttl_seconds)
+        self._redis.set(key, "1", ex=ttl_seconds)
 
-    def is_revoked(self, jti: str) -> bool:
-        return self._redis.exists(self._key(jti)) == 1
+    def is_revoked(self, iss: str, jti: str) -> bool:
+        return self._redis.exists(self._key(iss, jti)) == 1
 
-    def _key(self, jti: str) -> str:
-        return f"{self._key_prefix}{jti}"
+    def _key(self, iss: str, jti: str) -> str:
+        return f"{self._key_prefix}{token_key(iss, jti)}"

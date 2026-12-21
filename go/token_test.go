@@ -308,40 +308,40 @@ func TestRevocationStores(t *testing.T) {
 	clock := time.Unix(1700000000, 0)
 	store := NewMemoryRevocationStore()
 	store.now = func() time.Time { return clock }
-	store.Revoke("expired", clock.Unix()-revocationRetentionSeconds)
-	store.Revoke("live", clock.Unix()+10)
-	if revoked, _ := store.IsRevoked("expired"); revoked {
+	store.Revoke("agent:t", "expired", clock.Unix()-revocationRetentionSeconds)
+	store.Revoke("agent:t", "live", clock.Unix()+10)
+	if revoked, _ := store.IsRevoked("agent:t", "expired"); revoked {
 		t.Fatal("revocation past its retention was kept")
 	}
-	if revoked, _ := store.IsRevoked("live"); !revoked {
+	if revoked, _ := store.IsRevoked("agent:t", "live"); !revoked {
 		t.Fatal("revocation not recorded")
 	}
 	clock = clock.Add(12 * time.Second) // exp + 2s leeway: Verify can still accept the token
-	if revoked, _ := store.IsRevoked("live"); !revoked {
+	if revoked, _ := store.IsRevoked("agent:t", "live"); !revoked {
 		t.Fatal("revocation forgotten inside the leeway window")
 	}
 	clock = clock.Add(time.Second)
-	if revoked, _ := store.IsRevoked("live"); revoked {
+	if revoked, _ := store.IsRevoked("agent:t", "live"); revoked {
 		t.Fatal("revocation kept after the token can no longer verify")
 	}
 
 	tree := NewMemoryDelegationRevocationStore()
 	tree.now = func() time.Time { return clock }
 	exp := clock.Unix() + 20
-	tree.Link("root", "child", exp)
-	tree.Link("child", "grandchild", exp)
-	tree.Revoke("child", exp)
-	if revoked, _ := tree.IsRevoked("grandchild"); revoked {
+	tree.Link("agent:t", "root", "agent:t", "child", exp)
+	tree.Link("agent:t", "child", "agent:t", "grandchild", exp)
+	tree.Revoke("agent:t", "child", exp)
+	if revoked, _ := tree.IsRevoked("agent:t", "grandchild"); revoked {
 		t.Fatal("Revoke cascaded; only RevokeTree should")
 	}
-	tree.RevokeTree("root", exp)
+	tree.RevokeTree("agent:t", "root", exp)
 	for _, jti := range []string{"root", "child", "grandchild"} {
-		if revoked, _ := tree.IsRevoked(jti); !revoked {
+		if revoked, _ := tree.IsRevoked("agent:t", jti); !revoked {
 			t.Fatalf("%s not revoked by RevokeTree", jti)
 		}
 	}
-	tree.Link("root", "late", exp)
-	if revoked, _ := tree.IsRevoked("late"); !revoked {
+	tree.Link("agent:t", "root", "agent:t", "late", exp)
+	if revoked, _ := tree.IsRevoked("agent:t", "late"); !revoked {
 		t.Fatal("child linked after its parent was revoked stayed valid")
 	}
 }
@@ -354,7 +354,7 @@ func TestVerifyRejectsChildOfRevokedParent(t *testing.T) {
 	if _, err := Verify(token, options); err != nil {
 		t.Fatal(err)
 	}
-	store.Revoke("parent", time.Now().Unix()+30)
+	store.Revoke("issuer", "parent", time.Now().Unix()+30)
 	_, err := Verify(token, options)
 	requireCode(t, err, "TOKEN_REVOKED")
 }
@@ -380,4 +380,31 @@ func TestUsageRecordsAreBoundToTheIssuer(t *testing.T) {
 		t.Fatalf("victim's allowance was spent by another grant: %v", err)
 	}
 	requireCode(t, tracker.Reserve([]*Claims{victim}, zero), "CONSTRAINT_VIOLATION")
+}
+
+func TestRevocationsAreBoundToTheIssuer(t *testing.T) {
+	exp := time.Now().Unix() + 30
+	store := NewMemoryDelegationRevocationStore()
+	store.Link("agent:root", "mallory-grant", "agent:mallory", "victim-jti", exp)
+	store.Revoke("agent:mallory", "victim-jti", exp)
+	store.RevokeTree("agent:root", "mallory-grant", exp)
+	if revoked, _ := store.IsRevoked("agent:mallory", "victim-jti"); !revoked {
+		t.Fatal("the delegate's own child was not revoked")
+	}
+	if revoked, _ := store.IsRevoked("agent:root", "victim-jti"); revoked {
+		t.Fatal("revoking a delegate's child revoked another grant's token with the same jti")
+	}
+	if TokenKey("a", "b:c") == TokenKey("a:b", "c") {
+		t.Fatal("shifting the separator forges a token key")
+	}
+}
+
+func TestTokenKeysCountUTF8BytesLikeEverySDK(t *testing.T) {
+	// 12 code points, 13 UTF-16 units, 16 UTF-8 bytes: the spec fixes bytes.
+	if got := TokenKey("agent:café-🐝", "j1"); got != "16:agent:café-🐝:j1" {
+		t.Fatalf("TokenKey = %q", got)
+	}
+	if got := UsageKey(&Claims{Iss: "agent:café-🐝", JTI: "j1"}); got != "16:agent:café-🐝:j1" {
+		t.Fatalf("UsageKey = %q", got)
+	}
 }

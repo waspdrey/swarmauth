@@ -102,7 +102,7 @@ base64url(header) . base64url(payload) . base64url(signature)
 | `constraints` | object | no (defaults empty) | See §3.3. |
 | `iat` | integer | yes | Issued-at, Unix seconds. |
 | `exp` | integer | yes | Expiry, Unix seconds. **`exp - iat` MUST be ≤ 30.** Verifiers reject tokens that violate this even if the signature is valid. Issuers MUST reject a requested lifetime above 30 seconds; they MUST NOT silently shorten it. |
-| `jti` | string | yes (auto-generated) | Unique token ID (128-bit, base64url), used as the key for usage-tracking / replay bounds. |
+| `jti` | string | yes (auto-generated) | Unique token ID (128-bit, base64url). Together with `iss`, the key for usage tracking, replay bounds and revocation. |
 | `dlg` | string | no | Agent id allowed to mint one attenuated child (§12). A token with `dlg` set and no `prf` is not an execution credential. Omitted from the signed JSON when absent, never encoded as `null`. |
 | `prf` | string | no | Parent JCT, compact serialization, attenuated by this token (§12). One hop only. Omitted from the signed JSON when absent, never encoded as `null`. |
 
@@ -163,7 +163,9 @@ Given a token string `T` and an expected audience `A`, a verifier MUST:
    using the key from step 5. Reject on failure.
 7. Reject unless `claims.exp - claims.iat <= 30`.
 8. Reject unless `claims.iat - leeway <= now <= claims.exp + leeway`
-   (`leeway` defaults to 2 seconds, to absorb clock skew).
+   (`leeway` defaults to 2 seconds, to absorb clock skew, and must be an
+   integer from 0 to 2. Revocations (§9) and usage records (§10) are kept
+   only that long past `exp`, so a verifier refuses a larger leeway).
 9. If a revocation store was supplied, reject if `claims.jti` is revoked
    (§9). This step is skipped when the verifier passes no revocation
    store — revocation is opt-in, not required to verify a token.
@@ -267,7 +269,7 @@ platform runtime record, and externally verifiable evidence. This label is a
 provenance assertion by the receipt issuer, so consumers MUST still decide
 whether that issuer is trusted for the claimed evidence class.
 
-Delegation revocation stores SHOULD record parent/child authorization IDs so
+Delegation revocation stores SHOULD record parent/child (issuer, authorization ID) pairs so
 revoking a parent immediately revokes every registered descendant. OAuth,
 WIMSE, and Entra adapters MUST validate external credentials before mapping
 their scopes into SwarmAuth capabilities; the reference adapters deliberately
@@ -312,7 +314,7 @@ concreteness, not as the normative name:
 | `INVALID_SIGNATURE` | `InvalidSignatureError` | Ed25519 verification fails. |
 | `TOKEN_EXPIRED` | `TokenExpiredError` | `now > exp + leeway`, or `exp - iat > 30`. |
 | `TOKEN_NOT_YET_VALID` | `TokenNotYetValidError` | `now < iat - leeway`. |
-| `TOKEN_REVOKED` | `TokenRevokedError` | A revocation store (§9) was supplied and `jti` is revoked. |
+| `TOKEN_REVOKED` | `TokenRevokedError` | A revocation store (§9) was supplied and the token (`iss`, `jti`), or its parent, is revoked. |
 | `AUDIENCE_MISMATCH` | `AudienceMismatchError` | `sub != audience`. |
 | `UNKNOWN_ISSUER` | `UnknownIssuerError` | Verifying against a `KeyRegistry` (§8) that has no key registered for `claims.iss` at all. |
 | `CAPABILITY_VIOLATION` | `CapabilityViolationError` | Required capability not in `capabilities`. |
@@ -358,14 +360,21 @@ guard(...)` and `verify_and_check(...)` accept the same substitution.
 
 A JCT's short TTL (§4 step 7) bounds exposure, but 30 seconds is not always
 short enough: an agent may be compromised, a session ended, or a specific
-token issued in error, and a verifier needs to reject that exact `jti`
+token issued in error, and a verifier needs to reject that exact token
 immediately rather than wait out its remaining lifetime. Step 9 of the
 verification algorithm (§4) is this check, and it is opt-in: a verifier
 that passes no revocation store performs signature/expiry/audience/
 capability/constraint checks exactly as before this section existed.
 
+A token is named by its issuer and `jti` together: every store method takes
+both. A delegate chooses its child's `jti`, so a store keyed by `jti` alone
+would let revoking that child, or the delegate's tree, also revoke another
+grant's token that carries the same `jti`. The verifier checks
+`is_revoked(claims.iss, claims.jti)` for the token and, for a delegated
+token, for its parent.
+
 The reference SDK ships two interchangeable stores behind the same
-`revoke(jti, *, expires_at)` / `is_revoked(jti) -> bool` shape
+`revoke(iss, jti, *, expires_at)` / `is_revoked(iss, jti) -> bool` shape
 (`swarmauth.revocation.RevocationStore`):
 
 - `swarmauth.revocation.InMemoryRevocationStore` — thread-safe,
@@ -377,21 +386,27 @@ The reference SDK ships two interchangeable stores behind the same
   optional `redis` extra (`pip install swarmauth[redis]`).
 
 The TypeScript SDK (`ts/`) ships the same shape as `RevocationStore`
-(`revoke(jti, { expiresAt })` / `isRevoked(jti)`, either of which may return
-a Promise) with `InMemoryRevocationStore` and
-`InMemoryDelegationRevocationStore`.
+(`revoke(iss, jti, { expiresAt })` / `isRevoked(iss, jti)`, either of which
+may return a Promise) with `InMemoryRevocationStore` and
+`InMemoryDelegationRevocationStore`. The JavaScript and Go SDKs use the same
+shape. Delegation stores add `link(parent, child)` (by issuer and `jti` for
+each side) and `revoke_tree(iss, jti, *, expires_at)` / `revokeTree`, which
+revokes a token and every linked descendant.
 
-Both stores key a revocation by `jti` under a TTL equal to the token's own
-`exp` — a JCT can never legitimately be presented again after its own
-expiry, so there is never a reason to remember a revocation past that
+Both stores key a revocation by issuer and `jti` (`token_key`: the number
+of UTF-8 bytes in `iss` in decimal, `:`, `iss`, `:`, `jti`, so
+`token_key("agent:café-🐝", "j1")` is `"16:agent:café-🐝:j1"` in every SDK;
+`iss` must be non-empty) until the token's own `exp` plus
+the verifier's maximum leeway — a JCT can never legitimately be accepted
+after that, so there is never a reason to remember a revocation past that
 point, and both stores forget it automatically without a cleanup job.
 `revoke()` is a no-op for an already-expired `expires_at`, for the same
 reason. This mirrors the usage-tracking backends' TTL design (§10) and is
 a deliberate, narrower alternative to `KeyRegistry.revoke` (§8): the
 registry revokes an issuer's *key* (every token that key ever signed,
 including ones not yet issued), while a `RevocationStore` revokes one
-already-issued token by `jti` without affecting any other token from the
-same issuer.
+already-issued token by issuer and `jti` without affecting any other token,
+from that issuer or any other.
 
 ## 10. Distributed Usage Tracking
 

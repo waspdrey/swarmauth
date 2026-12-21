@@ -101,7 +101,9 @@ class FinalConsequenceAuthorizer:
         validity = envelope.validity
         if current < validity.issued_at or current > validity.expires_at:
             raise TokenExpiredError("authorization envelope is outside its validity window")
-        if self._revocations is not None and self._revocations.is_revoked(validity.authorization_id):
+        if self._revocations is not None and self._revocations.is_revoked(
+            envelope.mandate.issuer, validity.authorization_id
+        ):
             raise TokenRevokedError(f"Authorization '{validity.authorization_id}' has been revoked")
         if target != envelope.mandate.subject:
             raise CapabilityViolationError(

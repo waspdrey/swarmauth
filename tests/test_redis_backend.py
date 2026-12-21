@@ -168,42 +168,42 @@ def test_retries_on_a_genuine_watch_error_and_then_succeeds(redis_client, fake_s
 
 def test_revocation_store_reports_unrevoked_jti_as_not_revoked(redis_client):
     store = RedisRevocationStore(redis_client)
-    assert store.is_revoked("jti-1") is False
+    assert store.is_revoked("agent:test", "jti-1") is False
 
 
 def test_revocation_store_revokes_until_expiry(redis_client):
     store = RedisRevocationStore(redis_client)
-    store.revoke("jti-1", expires_at=int(time.time()) + 60)
-    assert store.is_revoked("jti-1") is True
+    store.revoke("agent:test", "jti-1", expires_at=int(time.time()) + 60)
+    assert store.is_revoked("agent:test", "jti-1") is True
 
 
 def test_revocation_store_skips_writing_an_already_expired_revocation(redis_client):
     store = RedisRevocationStore(redis_client)
-    store.revoke("jti-1", expires_at=int(time.time()) - 5)
-    assert store.is_revoked("jti-1") is False
+    store.revoke("agent:test", "jti-1", expires_at=int(time.time()) - 5)
+    assert store.is_revoked("agent:test", "jti-1") is False
 
 
 def test_revocation_store_key_ttl_covers_the_signed_expiry_and_leeway(redis_client):
-    from swarmauth.revocation import REVOCATION_RETENTION_SECONDS
+    from swarmauth.revocation import REVOCATION_RETENTION_SECONDS, token_key
 
     store = RedisRevocationStore(redis_client)
-    store.revoke("jti-1", expires_at=int(time.time()) + 60)
+    store.revoke("agent:test", "jti-1", expires_at=int(time.time()) + 60)
     # Kept through exp plus the verifier's leeway, then dropped by Redis.
-    assert 60 < redis_client.ttl("swarmauth:revoked:jti-1") <= 60 + REVOCATION_RETENTION_SECONDS
+    assert 60 < redis_client.ttl(f"swarmauth:revoked:{token_key('agent:test', 'jti-1')}") <= 60 + REVOCATION_RETENTION_SECONDS
 
 
 def test_revocation_store_keeps_a_just_expired_token_revoked_inside_the_leeway(redis_client):
     store = RedisRevocationStore(redis_client)
-    store.revoke("jti-1", expires_at=int(time.time()) - 1)
-    assert store.is_revoked("jti-1") is True
+    store.revoke("agent:test", "jti-1", expires_at=int(time.time()) - 1)
+    assert store.is_revoked("agent:test", "jti-1") is True
 
 
 def test_revocation_store_is_shared_across_independent_clients(redis_client, fake_server):
     store = RedisRevocationStore(redis_client)
-    store.revoke("jti-1", expires_at=int(time.time()) + 60)
+    store.revoke("agent:test", "jti-1", expires_at=int(time.time()) + 60)
 
     other_store = RedisRevocationStore(_second_client(fake_server))
-    assert other_store.is_revoked("jti-1") is True
+    assert other_store.is_revoked("agent:test", "jti-1") is True
 
 
 def _delegated_chain(parent_constraints, child_constraints, *, siblings=2):

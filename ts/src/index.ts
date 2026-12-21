@@ -42,7 +42,7 @@ export {
   TokenRevokedError,
   UnknownIssuerError,
 } from "./errors.js";
-export { InMemoryDelegationRevocationStore, InMemoryRevocationStore, REVOCATION_RETENTION_SECONDS } from "./revocation.js";
-export type { DelegationRevocationStore, RevocationStore } from "./revocation.js";
+export { InMemoryDelegationRevocationStore, InMemoryRevocationStore, REVOCATION_RETENTION_SECONDS, tokenKey } from "./revocation.js";
+export type { DelegationRevocationStore, LinkOptions, RevocationStore } from "./revocation.js";
 export { b64urlDecode, b64urlEncode } from "./base64.js";
 export { jsonValuesEqual } from "./canonicalJson.js";

@@ -101,9 +101,9 @@ def test_descendant_revocation_cascades_from_parent() -> None:
     )
     _, parent_claims, _ = swarmauth.CapabilityToken.parse(parent)
     _, child_claims, _ = swarmauth.CapabilityToken.parse(child)
-    store.revoke_tree(parent_claims.jti, expires_at=parent_claims.exp)
-    assert store.is_revoked(parent_claims.jti)
-    assert store.is_revoked(child_claims.jti)
+    store.revoke_tree(parent_claims.iss, parent_claims.jti, expires_at=parent_claims.exp)
+    assert store.is_revoked(parent_claims.iss, parent_claims.jti)
+    assert store.is_revoked(child_claims.iss, child_claims.jti)
 
 
 def test_oauth_wimse_and_entra_adapters_map_only_validated_scopes(
@@ -259,7 +259,7 @@ def test_revoked_parent_cannot_mint_or_link_a_live_child() -> None:
         dlg="agent:worker",
     )
     _, parent_claims, _ = swarmauth.CapabilityToken.parse(parent)
-    store.revoke_tree(parent_claims.jti, expires_at=parent_claims.exp)
+    store.revoke_tree(parent_claims.iss, parent_claims.jti, expires_at=parent_claims.exp)
     with pytest.raises(swarmauth.TokenRevokedError):
         swarmauth.TokenIssuer(child_keys).attenuate(
             parent,
@@ -268,8 +268,14 @@ def test_revoked_parent_cannot_mint_or_link_a_live_child() -> None:
             revocation_store=store,
         )
 
-    store.link(parent_claims.jti, "late-child", child_expires_at=parent_claims.exp)
-    assert store.is_revoked("late-child")
+    store.link(
+        parent_iss=parent_claims.iss,
+        parent_jti=parent_claims.jti,
+        child_iss="agent:late",
+        child_jti="late-child",
+        child_expires_at=parent_claims.exp,
+    )
+    assert store.is_revoked("agent:late", "late-child")
 
 
 def test_execution_identity_rejects_stale_and_future_evidence(monkeypatch: pytest.MonkeyPatch) -> None:

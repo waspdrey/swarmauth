@@ -121,15 +121,16 @@ the old key valid until `registry.revoke(iss, oldKey)`.
 
 Pass a `revocationStore` to `verify` to reject a specific token before its
 expiry (SPEC.md §9). It is checked only after the signature and lifetime
-checks pass. For a delegated token, the parent's `jti` is checked too, so
-revoking a parent rejects every token attenuated from it.
+checks pass. A token is named by its issuer and `jti` together. For a
+delegated token, the parent is checked too, so revoking a parent rejects
+every token attenuated from it.
 
 ```typescript
 import { InMemoryRevocationStore, parse, verify } from "@swarmauth/core";
 
 const revocations = new InMemoryRevocationStore();
-const { jti, exp } = parse(token).claims;
-revocations.revoke(jti, { expiresAt: exp }); // forgotten automatically after exp
+const { iss, jti, exp } = parse(token).claims;
+revocations.revoke(iss, jti, { expiresAt: exp }); // forgotten automatically after exp
 
 await verify(token, { issuerPublicKey: toolKeys.publicBytes, revocationStore: revocations });
 // throws TokenRevokedError
@@ -150,11 +151,17 @@ const revocations = new InMemoryDelegationRevocationStore();
 // Register each link when the child is minted or first seen.
 const parentClaims = parse(parentToken).claims;
 const childClaims = parse(childToken).claims;
-revocations.link("session-42", parentClaims.jti, { childExpiresAt: parentClaims.exp });
-revocations.link(parentClaims.jti, childClaims.jti, { childExpiresAt: childClaims.exp });
+revocations.link({
+  parentIss: "app:sessions", parentJti: "session-42",
+  childIss: parentClaims.iss, childJti: parentClaims.jti, childExpiresAt: parentClaims.exp,
+});
+revocations.link({
+  parentIss: parentClaims.iss, parentJti: parentClaims.jti,
+  childIss: childClaims.iss, childJti: childClaims.jti, childExpiresAt: childClaims.exp,
+});
 
 // Revoke the session and everything derived from it.
-revocations.revokeTree("session-42", { expiresAt: parentClaims.exp });
+revocations.revokeTree("app:sessions", "session-42", { expiresAt: parentClaims.exp });
 
 await verify(childToken, { registry, revocationStore: revocations });
 // throws TokenRevokedError

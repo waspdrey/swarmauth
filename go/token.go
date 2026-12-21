@@ -323,8 +323,10 @@ func (r *Registry) trusted(issuer string, kid []byte, holder bool) error {
 	return failure("INVALID_SIGNATURE", "kid is not trusted for issuer")
 }
 
+// RevocationStore reports whether a token, named by its issuer and jti
+// together (see TokenKey), is revoked.
 type RevocationStore interface {
-	IsRevoked(jti string) (bool, error)
+	IsRevoked(iss, jti string) (bool, error)
 }
 type VerifyOptions struct {
 	PublicKey     ed25519.PublicKey
@@ -380,7 +382,7 @@ func verifyCore(p *parsed, options VerifyOptions, holder bool) error {
 		return failure("TOKEN_EXPIRED", "Token expired")
 	}
 	if options.Revocations != nil {
-		revoked, err := options.Revocations.IsRevoked(p.claims.JTI)
+		revoked, err := options.Revocations.IsRevoked(p.claims.Iss, p.claims.JTI)
 		if err != nil {
 			return err
 		}

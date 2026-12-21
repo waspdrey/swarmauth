@@ -18,6 +18,7 @@ import {
   jsonValuesEqual,
   parse,
   publicKeyFromSeed,
+  tokenKey,
   pythonFloatRepr,
   verify,
   verifyAndCheck,
@@ -173,7 +174,7 @@ test("guard forwards the revocation store", () => {
   const pay = guard(() => "sent", { capability: TOOL, publicKey, revocationStore: store });
   assert.equal(pay({ token }), "sent");
   const { jti, exp } = parse(token).claims;
-  store.revoke(jti, { expiresAt: exp });
+  store.revoke(ROOT, jti, { expiresAt: exp });
   assert.throws(() => pay({ token }), code("TOKEN_REVOKED"));
 });
 
@@ -182,10 +183,37 @@ test("attenuate links children for cascading revocation and refuses a revoked pa
   const store = new InMemoryDelegationRevocationStore();
   const child = attenuate({ privateKey: workerSeed, parent, iss: WORKER, capabilities: [TOOL], revocationStore: store });
   const p = parse(parent).claims;
-  store.revokeTree(p.jti, { expiresAt: p.exp });
-  assert.equal(store.isRevoked(parse(child).claims.jti), true);
+  store.revokeTree(p.iss, p.jti, { expiresAt: p.exp });
+  assert.equal(store.isRevoked(WORKER, parse(child).claims.jti), true);
   assert.throws(() => verify(child, { registry, revocationStore: store }), code("TOKEN_REVOKED"));
   assert.throws(() => attenuate({ privateKey: workerSeed, parent, iss: WORKER, capabilities: [TOOL], revocationStore: store }), code("TOKEN_REVOKED"));
+});
+
+test("revocations are bound to the issuer, so a copied jti is not revoked with it", () => {
+  const exp = Math.floor(Date.now() / 1000) + 30;
+  const store = new InMemoryDelegationRevocationStore();
+  store.link({ parentIss: ROOT, parentJti: "mallory-grant", childIss: "agent:mallory", childJti: "victim-jti", childExpiresAt: exp });
+  store.revoke("agent:mallory", "victim-jti", { expiresAt: exp });
+  store.revokeTree(ROOT, "mallory-grant", { expiresAt: exp });
+  assert.equal(store.isRevoked("agent:mallory", "victim-jti"), true);
+  assert.equal(store.isRevoked(ROOT, "victim-jti"), false);
+  assert.notEqual(tokenKey("a", "b:c"), tokenKey("a:b", "c"));
+  assert.throws(() => store.revoke("jti-1", { expiresAt: exp }), TypeError);
+  assert.throws(() => store.link("parent", "child", { childExpiresAt: exp }), TypeError);
+  assert.throws(() => store.isRevoked("", "jti-1"), TypeError);
+});
+
+test("token keys count UTF-8 bytes like every SDK", () => {
+  // 12 code points, 13 UTF-16 units, 16 UTF-8 bytes: the spec fixes bytes.
+  assert.equal(tokenKey("agent:café-🐝", "j1"), "16:agent:café-🐝:j1");
+  assert.equal(usageKey({ iss: "agent:café-🐝", jti: "j1" }), "16:agent:café-🐝:j1");
+});
+
+test("verify refuses a store written for the old isRevoked(jti) API", () => {
+  const publicKey = publicKeyFromSeed(rootSeed);
+  const token = issue({ privateKey: rootSeed, iss: ROOT, sub: TOOL, capabilities: [TOOL] });
+  const legacy = { revoke() {}, isRevoked(jti) { return jti === "never"; } };
+  assert.throws(() => verify(token, { publicKey, revocationStore: legacy }), TypeError);
 });
 
 test("KeyRegistry revocation", () => {
@@ -215,12 +243,12 @@ test("a revocation holds through the leeway after exp", () => {
   const { jti, exp } = parse(token).claims;
   let clock = exp - 5;
   const store = new InMemoryRevocationStore({ now: () => clock });
-  store.revoke(jti, { expiresAt: exp });
+  store.revoke(ROOT, jti, { expiresAt: exp });
   clock = exp + 2.9;
-  assert.equal(store.isRevoked(jti), true);
+  assert.equal(store.isRevoked(ROOT, jti), true);
   assert.throws(() => verify(token, { publicKey, revocationStore: store, now: exp + 2 }), code("TOKEN_REVOKED"));
   clock = exp + 3;
-  assert.equal(store.isRevoked(jti), false);
+  assert.equal(store.isRevoked(ROOT, jti), false);
 });
 
 test("attenuate refuses a child that expired while a store hook ran", () => {
@@ -228,7 +256,7 @@ test("attenuate refuses a child that expired while a store hook ran", () => {
   const realNow = Date.now;
   const slowStore = {
     isRevoked: () => false,
-    link(_parentJti, _childJti, { childExpiresAt }) {
+    link({ childExpiresAt }) {
       Date.now = () => (childExpiresAt + 1) * 1000;
     },
   };

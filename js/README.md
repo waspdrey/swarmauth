@@ -131,12 +131,12 @@ import { InMemoryDelegationRevocationStore, parse } from "swarmauth";
 const store = new InMemoryDelegationRevocationStore();
 const linked = attenuate({ privateKey: workerKey, parent, iss: "agent:worker", capabilities: ["tool:process_payout"], constraints: { max_calls: 1, max_amount_usd: 50 }, revocationStore: store });
 
-const { jti, exp } = parse(parent).claims;
-store.revokeTree(jti, { expiresAt: exp }); // revokes the parent and every linked child
+const { iss, jti, exp } = parse(parent).claims;
+store.revokeTree(iss, jti, { expiresAt: exp }); // revokes the parent and every linked child
 verify(linked, { registry, revocationStore: store }); // throws TOKEN_REVOKED
 ```
 
-`attenuate` refuses a revoked parent and links the child when the store has `link`. `InMemoryRevocationStore` revokes single tokens. Both forget a revocation once the token has expired. `KeyRegistry` can also stop trusting a key at once with `revoke`, `revokeHolder` or `revokeIssuer`.
+A token is named by its issuer and `jti` together: `revoke(iss, jti, { expiresAt })`, `isRevoked(iss, jti)`, `revokeTree(iss, jti, { expiresAt })` and `link({ parentIss, parentJti, childIss, childJti, childExpiresAt })`. `attenuate` refuses a revoked parent and links the child when the store has `link`. `InMemoryRevocationStore` revokes single tokens. Both forget a revocation once the token has expired. `KeyRegistry` can also stop trusting a key at once with `revoke`, `revokeHolder` or `revokeIssuer`.
 
 ## Errors
 

@@ -339,9 +339,18 @@ function isThenable(value) {
 
 /** `verify` is synchronous, so a store must answer synchronously: a Promise
  * would be truthy (always revoked) or, worse, settle after the tool ran. */
-function syncRevoked(store, jti) {
+// A store written for the old `isRevoked(jti)` API would read the issuer as
+// the jti and silently miss every revocation, so refuse it loudly.
+function requireIssuerBoundStore(store) {
+  if (typeof store.isRevoked === "function" && store.isRevoked.length === 1) {
+    throw new TypeError("revocationStore.isRevoked must take (iss, jti); a one-argument isRevoked(jti) store predates issuer-bound revocation");
+  }
+}
+
+function syncRevoked(store, iss, jti) {
   if (!store) return false;
-  const answer = store.isRevoked(jti);
+  requireIssuerBoundStore(store);
+  const answer = store.isRevoked(iss, jti);
   if (isThenable(answer)) {
     answer.then(undefined, () => {});
     throw new TypeError("revocationStore.isRevoked must return a boolean synchronously in the JavaScript SDK");
@@ -372,7 +381,7 @@ function verifyCore(token, options, holder) {
   verifyKidAndSignature(header, claims, signingInput, signature, { ...options, holder });
   const now = options.now ?? Math.floor(Date.now() / 1000);
   checkLifetime({ iat: claims.iat, exp: claims.exp, leewaySeconds: resolveLeeway(options), now });
-  if (syncRevoked(options.revocationStore, claims.jti)) fail("TOKEN_REVOKED", `Token '${claims.jti}' has been revoked`);
+  if (syncRevoked(options.revocationStore, claims.iss, claims.jti)) fail("TOKEN_REVOKED", `Token '${claims.jti}' has been revoked`);
   return claims;
 }
 
@@ -457,7 +466,7 @@ export function attenuate({ privateKey, parent, iss, capabilities, constraints, 
   const parentClaims = parse(parent).claims;
   const now = Math.floor(Date.now() / 1000);
   checkLifetime({ iat: parentClaims.iat, exp: parentClaims.exp, leewaySeconds: 0, now });
-  if (syncRevoked(revocationStore, parentClaims.jti)) fail("TOKEN_REVOKED", `Parent token '${parentClaims.jti}' has been revoked`);
+  if (syncRevoked(revocationStore, parentClaims.iss, parentClaims.jti)) fail("TOKEN_REVOKED", `Parent token '${parentClaims.jti}' has been revoked`);
   const child = {
     iss,
     sub: parentClaims.sub,
@@ -471,7 +480,13 @@ export function attenuate({ privateKey, parent, iss, capabilities, constraints, 
   assertAttenuated(parentClaims, child);
   const token = signToken(Buffer.from(privateKey), child);
   if (typeof revocationStore?.link === "function") {
-    const linked = revocationStore.link(parentClaims.jti, child.jti, { childExpiresAt: child.exp });
+    const linked = revocationStore.link({
+      parentIss: parentClaims.iss,
+      parentJti: parentClaims.jti,
+      childIss: child.iss,
+      childJti: child.jti,
+      childExpiresAt: child.exp,
+    });
     if (isThenable(linked)) {
       linked.then(undefined, () => {});
       throw new TypeError("revocationStore.link must complete synchronously in the JavaScript SDK; the child was not returned");
@@ -618,10 +633,10 @@ const USAGE_RETENTION_AFTER_EXP_SECONDS = 3;
  * another grant's parent `jti` into its own child and spend that parent's
  * allowance. The issuer is authenticated by the signature and a delegate can
  * never sign as the root issuer, so binding the record to both keeps every
- * grant's counters out of other signers' reach. The issuer is
- * length-prefixed so no two (iss, jti) pairs share a key. */
+ * grant's counters out of other signers' reach. The key is
+ * `tokenKey(iss, jti)`, so no two (iss, jti) pairs share a key. */
 export function usageKey(claims) {
-  return `${claims.iss.length}:${claims.iss}:${claims.jti}`;
+  return tokenKey(claims.iss, claims.jti);
 }
 
 /** Process-local usage tracker keyed by issuer and `jti`, matching the reference SDK's
@@ -768,8 +783,24 @@ export function guard(fn, options) {
   };
 }
 
+/** The key a revocation is stored under: the token's issuer and `jti`.
+ * A `jti` is chosen by whoever signs the token, so a delegate could give its
+ * own child another grant's `jti`. Keying by `jti` alone would then let
+ * revoking that child, or the delegate's tree, revoke the other grant's token
+ * too. The issuer is authenticated by the signature and length-prefixed here,
+ * so no two (iss, jti) pairs share a key. The prefix counts UTF-8 bytes, so
+ * every SDK files the same issuer under the same key (SPEC.md section 9). */
+export function tokenKey(iss, jti) {
+  if (typeof iss !== "string" || iss === "") throw new TypeError("iss must be a non-empty string");
+  if (typeof jti !== "string") throw new TypeError("jti must be a string");
+  return `${UTF8.encode(iss).length}:${iss}:${jti}`;
+}
+
+const UTF8 = new TextEncoder();
+
 /** Process-local revocation store with automatic expiry, matching the
- * reference SDK's `InMemoryRevocationStore` (SPEC.md section 9). */
+ * reference SDK's `InMemoryRevocationStore` (SPEC.md section 9). A token is
+ * named by its issuer and `jti` together. */
 export class InMemoryRevocationStore {
   constructor({ now } = {}) {
     this.revoked = new Map();
@@ -777,25 +808,27 @@ export class InMemoryRevocationStore {
   }
 
   purgeExpired(now) {
-    for (const [jti, expiresAt] of this.revoked) if (expiresAt <= now) this.revoked.delete(jti);
+    for (const [key, expiresAt] of this.revoked) if (expiresAt <= now) this.revoked.delete(key);
   }
 
-  markRevoked(jti, expiresAt, now) {
+  markRevoked(key, expiresAt, now) {
     const until = expiresAt + REVOCATION_RETENTION_SECONDS;
     if (until <= now) return;
-    this.revoked.set(jti, Math.max(until, this.revoked.get(jti) ?? 0));
+    this.revoked.set(key, Math.max(until, this.revoked.get(key) ?? 0));
   }
 
-  /** Revoke `jti` until its signed Unix expiry time (seconds). */
-  revoke(jti, { expiresAt }) {
+  /** Revoke the token `(iss, jti)` until its signed Unix expiry time (seconds). */
+  revoke(iss, jti, { expiresAt } = {}) {
+    const key = tokenKey(iss, jti);
     const now = this.now();
     this.purgeExpired(now);
-    this.markRevoked(jti, expiresAt, now);
+    this.markRevoked(key, expiresAt, now);
   }
 
-  isRevoked(jti) {
+  isRevoked(iss, jti) {
+    const key = tokenKey(iss, jti);
     this.purgeExpired(this.now());
-    return this.revoked.has(jti);
+    return this.revoked.has(key);
   }
 }
 
@@ -810,26 +843,37 @@ export class InMemoryDelegationRevocationStore extends InMemoryRevocationStore {
 
   purgeExpired(now) {
     super.purgeExpired(now);
-    for (const [parentJti, kids] of this.children) {
-      for (const [childJti, expiresAt] of kids) if (expiresAt + REVOCATION_RETENTION_SECONDS <= now) kids.delete(childJti);
-      if (!kids.size) this.children.delete(parentJti);
+    for (const [parentKey, kids] of this.children) {
+      for (const [childKey, expiresAt] of kids) if (expiresAt + REVOCATION_RETENTION_SECONDS <= now) kids.delete(childKey);
+      if (!kids.size) this.children.delete(parentKey);
     }
   }
 
-  link(parentJti, childJti, { childExpiresAt }) {
+  /** Record that the child token was derived from the parent token:
+   * `link({ parentIss, parentJti, childIss, childJti, childExpiresAt })`. */
+  link(options) {
+    if (options === null || typeof options !== "object") throw new TypeError("link takes one options object");
+    const { parentIss, parentJti, childIss, childJti, childExpiresAt } = options;
+    const parentKey = tokenKey(parentIss, parentJti);
+    const childKey = tokenKey(childIss, childJti);
     const now = this.now();
     this.purgeExpired(now);
     if (childExpiresAt + REVOCATION_RETENTION_SECONDS <= now) return;
-    const kids = this.children.get(parentJti) ?? new Map();
-    kids.set(childJti, Math.max(childExpiresAt, kids.get(childJti) ?? 0));
-    this.children.set(parentJti, kids);
-    if (this.revoked.has(parentJti)) this.revokeTree(childJti, { expiresAt: childExpiresAt });
+    const kids = this.children.get(parentKey) ?? new Map();
+    kids.set(childKey, Math.max(childExpiresAt, kids.get(childKey) ?? 0));
+    this.children.set(parentKey, kids);
+    if (this.revoked.has(parentKey)) this.revokeTreeByKey(childKey, childExpiresAt, now);
   }
 
-  revokeTree(jti, { expiresAt }) {
+  revokeTree(iss, jti, { expiresAt } = {}) {
+    const key = tokenKey(iss, jti);
     const now = this.now();
     this.purgeExpired(now);
-    const pending = [[jti, expiresAt]];
+    this.revokeTreeByKey(key, expiresAt, now);
+  }
+
+  revokeTreeByKey(key, expiresAt, now) {
+    const pending = [[key, expiresAt]];
     const seen = new Set();
     while (pending.length) {
       const [current, currentExpiry] = pending.pop();

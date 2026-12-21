@@ -7,6 +7,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed (breaking)
+
+- **Revocations are keyed by issuer and `jti`.** Every revocation store
+  method now takes the token's issuer as well as its `jti`, in Python,
+  TypeScript, JavaScript and Go: `revoke(iss, jti, ...)`,
+  `is_revoked(iss, jti)` / `isRevoked(iss, jti)` / `IsRevoked(iss, jti)`,
+  `revoke_tree(iss, jti, ...)` / `revokeTree` / `RevokeTree`, and `link`
+  with the issuer and `jti` of both parent and child (keyword-only in
+  Python, one options object in TypeScript and JavaScript). A delegate
+  chooses its child's `jti`, so with stores keyed by `jti` alone, revoking
+  that child or the delegate's tree could also revoke another grant's token
+  that carried the same `jti`. Old `jti`-only calls raise `TypeError`
+  instead of silently revoking nothing. New helpers: `token_key`
+  (Python), `tokenKey` (TypeScript, JavaScript), `TokenKey` (Go). Custom
+  `RevocationStore` implementations need the same signatures. The JavaScript
+  and TypeScript verifiers refuse a store whose `isRevoked` still takes one
+  argument, because it would read the issuer as the `jti` and miss every
+  revocation. Keys count the issuer in UTF-8 bytes in every SDK, so the
+  same issuer gets the same key everywhere (usage keys included). Empty
+  `iss` and `sub` claims are now malformed in Python and TypeScript, as
+  they already were in JavaScript and Go.
+- **Upgrading a shared Redis revocation store.** The new code does not read
+  revocations stored under the old `jti`-only keys. Before upgraded
+  verifiers accept traffic, either revoke again with
+  `revoke(iss, jti, expires_at=...)` every token that must stay revoked, or
+  stop every old verifier and wait at least 35 seconds (the 30 s lifetime
+  ceiling, 2 s of leeway at each end, plus 1 s). A
+  `FinalConsequenceAuthorizer` envelope has its own validity window, which
+  can be longer than that, so revoke each live envelope's
+  `authorization_id` again under its issuer, or wait until its `expires_at`
+  plus 3 seconds. **Rolling back** has the same gap the other way: the old
+  code does not read issuer-bound keys, so revoke again, by `jti`, every
+  token revoked after the upgrade that must stay revoked.
+- **Python verifier leeway is capped at 2 seconds**
+  (`swarmauth.MAX_LEEWAY_SECONDS`), as it already was in TypeScript,
+  JavaScript and Go. Revocations and usage records are kept only that long
+  past `exp`, so a larger leeway could accept a revoked or spent token once
+  they were forgotten. A larger `leeway_seconds` now raises `ValueError`.
+
 ### Added
 
 - Go SDK in `go/` (`github.com/waspdrey/swarmauth/go`), restored from the
@@ -71,7 +110,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   key each record by the length-prefixed issuer plus `jti` (`usage_key`,
   `usageKey`, `UsageKey`). Redis usage keys change format and old counters
   are not read: when upgrading, stop every old verifier and wait at least
-  33 seconds before an upgraded one accepts tokens, so a spent single-use
+  35 seconds before an upgraded one accepts tokens, so a spent single-use
   token issued before the upgrade can't be accepted again.
 - **Delegated limits are now shared.** A delegate could mint any number of
   children from one parent and spend the parent's `max_calls`,

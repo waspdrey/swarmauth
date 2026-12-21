@@ -55,9 +55,12 @@ tracker, and when any has `max_amount_usd`, it needs an explicit amount.
 No Redis backend or signing API is claimed by this SDK.
 
 Revocation (SPEC §9): pass any `RevocationStore` as `VerifyOptions.Revocations`;
-`Verify` checks both the child and its parent. `NewMemoryRevocationStore()`
-gives a process-local store, and `NewMemoryDelegationRevocationStore()` adds
-`Link(parent, child, childExp)` and `RevokeTree(jti, exp)`, which revokes a
+`Verify` checks both the child and its parent. A token is named by its issuer
+and jti together: `Revoke(iss, jti, exp)` and `IsRevoked(iss, jti)`.
+`NewMemoryRevocationStore()` gives a process-local store, and
+`NewMemoryDelegationRevocationStore()` adds
+`Link(parentIss, parentJTI, childIss, childJTI, childExp)` and
+`RevokeTree(iss, jti, exp)`, which revokes a
 token and every registered descendant, including children linked after the
 revocation. Both keep a revocation until the token's `exp` plus the 2s leeway
 has passed, so a revoked token is never accepted inside the leeway window.
