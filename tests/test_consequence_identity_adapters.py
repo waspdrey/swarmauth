@@ -6,8 +6,12 @@ import pytest
 
 import swarmauth
 
+APPROVED_CALL = {"vendor": "7", "amount": 25}
 
-def _approved_envelope() -> tuple[swarmauth.AuthorizationEnvelope, swarmauth.ApprovalGatekeeper]:
+
+def _approved_envelope(
+    amount_usd: float | None = None,
+) -> tuple[swarmauth.AuthorizationEnvelope, swarmauth.ApprovalGatekeeper]:
     gate = swarmauth.ApprovalGatekeeper(secret=b"x" * 32, base_url="https://review.example.com")
     request = gate.request(
         action="send",
@@ -15,6 +19,8 @@ def _approved_envelope() -> tuple[swarmauth.AuthorizationEnvelope, swarmauth.App
         subject="tool:payments",
         requester="agent:buyer",
         summary="Send to vendor 7",
+        params=APPROVED_CALL,
+        amount_usd=amount_usd,
     )
     token = gate.links(request)["approve"].split("token=", 1)[1]
     gate.resolve(token, approver="finance@example.com")
@@ -23,7 +29,7 @@ def _approved_envelope() -> tuple[swarmauth.AuthorizationEnvelope, swarmauth.App
         iss="agent:buyer",
         sub="tool:payments",
         capabilities=["payment:send"],
-        constraints=swarmauth.Constraints(max_calls=1, allowed_params={"vendor": "7"}),
+        constraints=swarmauth.Constraints(max_calls=1, allowed_params=dict(APPROVED_CALL)),
         iat=now,
         exp=now + 30,
         jti="authorization-1",
@@ -214,7 +220,7 @@ def test_final_consequence_enforces_exclusions_and_governance_context() -> None:
 
 
 def test_final_consequence_checks_amount_and_hashes_before_consuming() -> None:
-    envelope, gate = _approved_envelope()
+    envelope, gate = _approved_envelope(amount_usd=25)
     envelope = envelope.model_copy(
         update={"constraints": envelope.constraints.model_copy(update={"max_amount_usd": 25.0})}
     )
@@ -233,7 +239,7 @@ def test_final_consequence_checks_amount_and_hashes_before_consuming() -> None:
             envelope,
             capability="payment:send",
             target="tool:payments",
-            payload={"vendor": "7", "amount": 30},
+            payload={"vendor": "7", "amount": 25},
             amount=30,
             require_approval=True,
         )

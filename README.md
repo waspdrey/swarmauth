@@ -80,6 +80,7 @@ prompt injection → model asks for something wild
 - [Security model](#security-model)
 - [Benchmark: does it stop anything?](#benchmark-does-it-stop-anything)
 - [Specification and interoperability](#specification-and-interoperability)
+- [Related work](#related-work)
 - [Repository layout](#repository-layout)
 - [Development](#development)
 - [Project status](#project-status)
@@ -756,7 +757,61 @@ attenuation. To implement another language, start with:
   delegation, revocation, usage tracking and security considerations
 - [`spec/test-vectors/vectors.json`](spec/test-vectors/vectors.json):
   byte-exact signed tokens and expected outcomes keyed by error code
+- [`spec/test-vectors/rar-vectors.json`](spec/test-vectors/rar-vectors.json):
+  the OAuth RAR profile's projection, parsing and ceiling cases
 - [`docs/THREAT_MODEL.md`](docs/THREAT_MODEL.md): trust boundaries and limits
+
+### OAuth Rich Authorization Requests
+
+OAuth gateways can read a SwarmAuth grant without learning the JCT format.
+A verified token's grant is published as one
+[RFC 9396](https://www.rfc-editor.org/rfc/rfc9396.html)
+`authorization_details` object of type
+`https://waspdrey.github.io/swarmauth/rar/capability/v1`, either directly or
+through RFC 7662 introspection. The JCT and its signed bytes do not change.
+The same object can be registered as an issuer's ceiling, which every token
+for that issuer must fit inside at verification time. See
+[`SPEC.md` §14](SPEC.md#14-oauth-rich-authorization-requests-profile).
+
+```python
+from swarmauth.rar import to_authorization_details
+
+claims = CapabilityToken.verify(token, key_registry=registry)
+details = to_authorization_details(claims)
+# {"type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+#  "locations": ["tool:process_payout"], "actions": ["tool:process_payout"], ...}
+```
+
+---
+
+## Related work
+
+The closest published design is **AuTHENA** (Guo et al., JPMorgan Chase & Co.,
+["AuTHENA: Verifiable Identity, Delegation, and Mandates for Autonomous AI
+Agents"](https://arxiv.org/abs/2612.19981), arXiv:2612.19981, December 2026).
+It stays inside OAuth: a user-signed identity token binds an agent's key to a
+ceiling scope, a user-signed task token per task points back to it, and both
+carry their scopes as RFC 9396 `authorization_details` in JWT access tokens.
+The agent signs every action with a DPoP proof over the action and both
+tokens. The verifier admits an action only if both the task scope and the
+identity scope allow it, keeps cumulative limits charged at an atomic commit,
+binds human approvals to a hash of the exact request with a fresh nonce, and
+revokes through a signed status list.
+
+SwarmAuth keeps its own short-lived token instead, and three of its features
+follow AuTHENA's lead:
+
+- **RAR mapping:** SwarmAuth grants can be read as `authorization_details`
+  (SPEC.md §14). The object type is SwarmAuth's own design; it is not
+  AuTHENA's encoding.
+- **Two-scope check:** a verifier can hold a ceiling per issuer and reject
+  any token outside it (§14.6), like AuTHENA's identity scope.
+- **Hash-bound approvals:** an approval covers a hash of the exact call, its
+  parameters and its amount (§14.7).
+
+Where they differ: SwarmAuth implements and tests one-hop sub-agent
+delegation (§12), which AuTHENA only sketches. SwarmAuth does not yet have
+AuTHENA's per-action DPoP proofs or status-list revocation.
 
 ---
 

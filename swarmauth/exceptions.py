@@ -111,3 +111,9 @@ class ApprovalError(SwarmAuthError):
     """Raised when a human approval request or link is invalid."""
 
     code = "APPROVAL_ERROR"
+
+
+class AuthorizationDetailsError(SwarmAuthError, ValueError):
+    """An RFC 9396 authorization_details object is not a valid SwarmAuth object (SPEC.md §14)."""
+
+    code = "INVALID_AUTHORIZATION_DETAILS"

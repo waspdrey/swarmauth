@@ -12,8 +12,12 @@ revoked or the registry drops it.
 from __future__ import annotations
 
 import threading
+from typing import TYPE_CHECKING, Optional
 
 from swarmauth.exceptions import UnknownIssuerError
+
+if TYPE_CHECKING:  # pragma: no cover - import cycle: rar -> token -> registry
+    from swarmauth.rar import RarGrant
 
 
 class KeyRegistry:
@@ -27,9 +31,12 @@ class KeyRegistry:
     def __init__(self) -> None:
         self._keys: dict[str, list[bytes]] = {}
         self._holders: dict[str, list[bytes]] = {}
+        self._ceilings: dict[str, "RarGrant"] = {}
         self._lock = threading.Lock()
 
-    def register(self, iss: str, public_key: bytes, *, rotate: bool = False) -> None:
+    def register(
+        self, iss: str, public_key: bytes, *, rotate: bool = False, ceiling: Optional["RarGrant"] = None
+    ) -> None:
         """Trust `public_key` for issuer `iss`.
 
         `rotate=False` (default): this becomes the issuer's only trusted key,
@@ -40,8 +47,15 @@ class KeyRegistry:
         key(s) rather than replacing them, so tokens signed by the old key
         keep verifying during a rollover window. Call `revoke` once the old
         key is fully retired.
+
+        `ceiling`, when given, is also registered as the issuer's ceiling
+        (see `set_ceiling`). Omitting it keeps any ceiling already set, so a
+        key rotation can never silently widen an issuer.
         """
+        checked = _validated_ceiling(ceiling)
         with self._lock:
+            if checked is not None:
+                self._ceilings[iss] = checked
             if rotate and iss in self._keys:
                 existing = [k for k in self._keys[iss] if k != public_key]
                 self._keys[iss] = [public_key, *existing]
@@ -58,19 +72,47 @@ class KeyRegistry:
                 self._keys.pop(iss, None)
 
     def revoke_issuer(self, iss: str) -> None:
-        """Stop trusting every root and holder key for `iss`."""
+        """Stop trusting every root and holder key for `iss`, and drop its ceiling."""
         with self._lock:
             self._keys.pop(iss, None)
             self._holders.pop(iss, None)
+            self._ceilings.pop(iss, None)
 
-    def register_holder(self, iss: str, public_key: bytes) -> None:
+    def set_ceiling(self, iss: str, ceiling: Optional["RarGrant"]) -> None:
+        """Register the most `iss` may ever authorize, checked at every verification.
+
+        `ceiling` is a parsed SwarmAuth authorization_details object
+        (`swarmauth.rar.from_authorization_details`), for example the
+        identity grant an upstream OAuth server issued to that agent. With a
+        ceiling set, a token signed for `iss` -- as a root or as a holder --
+        is rejected with PolicyViolationError unless its audience,
+        capabilities, limits, pins and delegation all fit inside it (SPEC.md
+        §14.6). `None` removes the ceiling.
+        """
+        checked = _validated_ceiling(ceiling)
+        with self._lock:
+            if checked is None:
+                self._ceilings.pop(iss, None)
+            else:
+                self._ceilings[iss] = checked
+
+    def ceiling_for(self, iss: str) -> Optional["RarGrant"]:
+        """The ceiling registered for `iss`, or None when it has none."""
+        with self._lock:
+            return self._ceilings.get(iss)
+
+    def register_holder(self, iss: str, public_key: bytes, *, ceiling: Optional["RarGrant"] = None) -> None:
         """Trust `public_key` to sign one attenuated child for `iss`.
 
         Holder keys are not roots of trust. A token with no `prf` is never
         accepted under a holder key, so a worker who can narrow a grant
-        cannot mint a fresh grant of their own.
+        cannot mint a fresh grant of their own. `ceiling` works as in
+        `register`.
         """
+        checked = _validated_ceiling(ceiling)
         with self._lock:
+            if checked is not None:
+                self._ceilings[iss] = checked
             existing = [key for key in self._holders.get(iss, []) if key != public_key]
             self._holders[iss] = [public_key, *existing]
 
@@ -138,3 +180,11 @@ class KeyRegistry:
                 self._holders[iss] = list(holders)
             else:
                 self._holders.pop(iss, None)
+
+
+def _validated_ceiling(ceiling: Optional["RarGrant"]) -> Optional["RarGrant"]:
+    if ceiling is None:
+        return None
+    from swarmauth.rar import validate_ceiling
+
+    return validate_ceiling(ceiling)

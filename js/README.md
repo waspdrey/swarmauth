@@ -147,3 +147,24 @@ Failures throw `SwarmAuthError`. `error.code` is one of:
 ## Protocol
 
 Claim layout, canonical JSON, and verification order are specified in [SPEC.md](https://github.com/waspdrey/swarmauth/blob/main/SPEC.md). The Python SDK is [swarmauth on PyPI](https://pypi.org/project/swarmauth/).
+
+## OAuth RAR and issuer ceilings
+
+`toAuthorizationDetails(claims)` publishes a verified token's grant as one
+RFC 9396 `authorization_details` object (SPEC.md section 14), and
+`fromAuthorizationDetails(value)` parses one back. A parsed object can be
+registered as an issuer's ceiling; `verify` then rejects any token for that
+issuer outside it with `POLICY_VIOLATION`:
+
+```js
+import { KeyRegistry, RAR_TYPE, fromAuthorizationDetails } from "swarmauth";
+
+const registry = new KeyRegistry();
+registry.register("agent:buyer", buyerPublicKey, {
+  ceiling: fromAuthorizationDetails({
+    type: RAR_TYPE,
+    actions: ["payment:send"],
+    limits: { max_amount: { currency: "USD", amount: "100.0" } },
+  }),
+});
+```

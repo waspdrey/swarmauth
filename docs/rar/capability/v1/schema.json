@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://waspdrey.github.io/swarmauth/rar/capability/v1/schema.json",
+  "title": "SwarmAuth capability authorization_details object (RFC 9396)",
+  "description": "One object of this type carries a whole SwarmAuth grant. See SPEC.md section 14. Exactly one object of this type may appear in an authorization_details array; objects of other types are separate grants.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["type", "actions"],
+  "properties": {
+    "type": { "const": "https://waspdrey.github.io/swarmauth/rar/capability/v1" },
+    "locations": {
+      "description": "Audience (JCT sub). One entry in a projection; may be absent only in a ceiling, meaning any audience.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "actions": {
+      "description": "Capabilities (JCT capabilities): exact, or a prefix:* wildcard.",
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "limits": {
+      "type": "object",
+      "additionalProperties": false,
+      "minProperties": 1,
+      "properties": {
+        "max_calls": { "type": "integer", "minimum": 1 },
+        "rate_limit_per_min": { "type": "integer", "minimum": 1 },
+        "max_amount": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["currency", "amount"],
+          "properties": {
+            "currency": { "const": "USD" },
+            "amount": {
+              "description": "Shortest round-trip decimal of the IEEE-754 double, positional, at least one digit after the point.",
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+            }
+          }
+        }
+      }
+    },
+    "params": {
+      "description": "Pinned call parameters (JCT allowed_params). Typed equality.",
+      "type": "object",
+      "minProperties": 1
+    },
+    "delegation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["may_delegate_to"],
+      "properties": { "may_delegate_to": { "type": "string", "minLength": 1 } }
+    },
+    "parent": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["iss", "jti", "token_hash"],
+      "properties": {
+        "iss": { "type": "string", "minLength": 1 },
+        "jti": { "type": "string", "minLength": 1 },
+        "token_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "approval": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["required"],
+      "properties": {
+        "required": { "const": true },
+        "call_hash": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+      }
+    },
+    "purpose": { "type": "string", "minLength": 1 },
+    "accountable_owner": { "type": "string", "minLength": 1 },
+    "exclusions": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": { "type": "string", "minLength": 1 }
+    }
+  },
+  "not": { "required": ["delegation", "parent"] }
+}

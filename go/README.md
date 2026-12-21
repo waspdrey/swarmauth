@@ -81,3 +81,12 @@ The suite consumes the same signed and temporal fixtures as all other SDKs.
 The Go module is not published by the Python/npm release workflows. A future
 tagged module release uses a `go/vX.Y.Z` tag; use a reviewed repository commit
 when evaluating the module before its first tag.
+
+## OAuth RAR and issuer ceilings
+
+`ToAuthorizationDetails(claims, ProjectionOptions{})` publishes a verified
+token's grant as one RFC 9396 `authorization_details` object (SPEC.md §14),
+and `ParseAuthorizationDetails` / `FromAuthorizationDetails` parse one back.
+`Registry.SetCeiling(issuer, grant)` registers the most an issuer may ever
+authorize; `Verify` then rejects any token for that issuer outside it with
+`POLICY_VIOLATION`.

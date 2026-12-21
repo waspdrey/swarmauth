@@ -67,8 +67,16 @@ export class DelegationError extends SwarmAuthError {
   readonly code = "DELEGATION_VIOLATION";
 }
 
-/** Raised at issuance, never at verification: the requested token is outside
- * every grant the issuer's `IssuerPolicy` was configured with (SPEC.md §7). */
+/** Raised at issuance when the requested token is outside every grant the
+ * issuer's `IssuerPolicy` was configured with, and at verification when a
+ * token is outside the ceiling a KeyRegistry holds for its issuer
+ * (SPEC.md §7, §14.6). */
 export class PolicyViolationError extends SwarmAuthError {
   readonly code = "POLICY_VIOLATION";
+}
+
+/** An RFC 9396 authorization_details object is not a valid SwarmAuth object
+ * (SPEC.md §14). */
+export class AuthorizationDetailsError extends SwarmAuthError {
+  readonly code = "INVALID_AUTHORIZATION_DETAILS";
 }

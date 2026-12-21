@@ -10,19 +10,20 @@ import base64
 import hashlib
 import hmac
 import json
+import math
 import secrets
 import smtplib
 import sqlite3
 import ssl
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from email.message import EmailMessage
 from html import escape
 from typing import Any, Callable, Dict, Mapping, Optional, Protocol, TypedDict, cast
 from urllib.request import Request, urlopen
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from swarmauth.exceptions import ApprovalError
 
@@ -52,15 +53,56 @@ def _sha256(value: Mapping[str, object]) -> str:
     return hashlib.sha256(_canonical_json(value)).hexdigest()
 
 
+def call_hash(
+    *,
+    capability: str,
+    target: str,
+    params: Mapping[str, Any],
+    amount_usd: Optional[float] = None,
+) -> str:
+    """SHA-256 hex of the exact call a human is asked to approve.
+
+    The hash covers the capability, the target, every call parameter and the
+    amount, as canonical JSON (sorted keys, no whitespace, ASCII escapes)::
+
+        {"amount_usd": <float or null>, "capability": ..., "params": {...}, "target": ...}
+
+    ``FinalConsequenceAuthorizer`` recomputes it from the final payload and
+    refuses the commit unless it matches the approval, so an approval for
+    "pay acct_123 $25" cannot authorize "pay acct_999 $2,500".
+    """
+    if not capability or not target:
+        raise ValueError("call_hash requires capability and target")
+    if not isinstance(params, Mapping):
+        raise ValueError("call_hash params must be an object")
+    amount: Optional[float] = None
+    if amount_usd is not None:
+        if isinstance(amount_usd, bool) or not isinstance(amount_usd, (int, float)):
+            raise ValueError("call_hash amount_usd must be a number")
+        amount = float(amount_usd)
+        if not math.isfinite(amount) or amount < 0:
+            raise ValueError("call_hash amount_usd must be finite and non-negative")
+    return _sha256(
+        {"amount_usd": amount, "capability": capability, "params": dict(params), "target": target}
+    )
+
+
 class ApprovalEvidence(BaseModel):
     """Portable, tamper-evident proof that a specific request was reviewed.
 
     The hashes bind the human decision to the immutable approval intent while
     keeping the full summary and other potentially sensitive fields out of an
     authorization envelope or receipt.
+
+    Version 1.1 adds ``call_hash`` (see :func:`call_hash`): the reviewed
+    intent then covers the exact call parameters and amount, not only a
+    description of them. Version 1.0 evidence, which has no ``call_hash``,
+    still parses and still verifies against the store; a
+    ``FinalConsequenceAuthorizer`` refuses it unless configured to accept
+    unbound approvals.
     """
 
-    version: str = "1.0"
+    version: str = Field(default="1.0", pattern=r"^1\.[01]$")
     request_id: str
     capability: str
     subject: str
@@ -70,11 +112,22 @@ class ApprovalEvidence(BaseModel):
     approver: str
     decided_at: int
     decision_hash: str = Field(..., pattern=r"^[0-9a-f]{64}$")
+    call_hash: Optional[str] = Field(default=None, pattern=r"^[0-9a-f]{64}$")
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
+    @model_validator(mode="after")
+    def _call_hash_matches_version(self) -> "ApprovalEvidence":
+        if self.version == "1.1" and self.call_hash is None:
+            raise ValueError("approval evidence 1.1 requires call_hash")
+        if self.version == "1.0" and self.call_hash is not None:
+            raise ValueError("approval evidence 1.0 cannot carry call_hash; use version 1.1")
+        return self
+
     def as_dict(self) -> Dict[str, Any]:
-        return self.model_dump(mode="json")
+        """Wire form. Version 1.0 evidence has no call_hash key at all, so its
+        bytes, and every digest over them, are unchanged."""
+        return self.model_dump(mode="json", exclude_none=True)
 
 
 @dataclass(frozen=True)
@@ -89,9 +142,10 @@ class ApprovalRequest:
     status: str = "pending"
     approver: Optional[str] = None
     decided_at: Optional[int] = None
+    call_hash: Optional[str] = None
 
     def as_dict(self) -> Dict[str, object]:
-        return {
+        result: Dict[str, object] = {
             "request_id": self.request_id,
             "action": self.action,
             "capability": self.capability,
@@ -103,10 +157,17 @@ class ApprovalRequest:
             "approver": self.approver,
             "decided_at": self.decided_at,
         }
+        if self.call_hash is not None:
+            result["call_hash"] = self.call_hash
+        return result
 
     def intent_dict(self) -> Dict[str, object]:
-        """Immutable fields a reviewer approved or rejected."""
-        return {
+        """Immutable fields a reviewer approved or rejected.
+
+        ``call_hash`` is included only when the request is bound to an exact
+        call, so the request hash of an unbound (1.0) request is unchanged.
+        """
+        intent: Dict[str, object] = {
             "request_id": self.request_id,
             "action": self.action,
             "capability": self.capability,
@@ -115,6 +176,9 @@ class ApprovalRequest:
             "summary": self.summary,
             "expires_at": self.expires_at,
         }
+        if self.call_hash is not None:
+            intent["call_hash"] = self.call_hash
+        return intent
 
     def evidence(self) -> ApprovalEvidence:
         if self.status not in {"approved", "rejected"} or self.approver is None or self.decided_at is None:
@@ -127,6 +191,8 @@ class ApprovalRequest:
             "decided_at": self.decided_at,
         }
         return ApprovalEvidence(
+            version="1.1" if self.call_hash is not None else "1.0",
+            call_hash=self.call_hash,
             request_id=self.request_id,
             capability=self.capability,
             subject=self.subject,
@@ -172,19 +238,11 @@ class InMemoryApprovalStore:
             if current.status != "pending":
                 raise ApprovalStateError("approval request was already decided")
             if now >= current.expires_at:
-                self._requests[request_id] = ApprovalRequest(
-                    request_id=current.request_id, action=current.action, capability=current.capability,
-                    subject=current.subject, requester=current.requester, summary=current.summary,
-                    expires_at=current.expires_at, status="expired",
-                )
+                self._requests[request_id] = replace(current, status="expired")
                 raise ApprovalStateError("approval request has expired")
             if status not in {"approved", "rejected"}:
                 raise ApprovalStateError("invalid approval state")
-            decided = ApprovalRequest(
-                request_id=current.request_id, action=current.action, capability=current.capability,
-                subject=current.subject, requester=current.requester, summary=current.summary,
-                expires_at=current.expires_at, status=status, approver=approver, decided_at=now,
-            )
+            decided = replace(current, status=status, approver=approver, decided_at=now)
             self._requests[request_id] = decided
             return decided
 
@@ -207,16 +265,22 @@ class SQLiteApprovalStore:
                 expires_at INTEGER NOT NULL,
                 status TEXT NOT NULL,
                 approver TEXT,
-                decided_at INTEGER
+                decided_at INTEGER,
+                call_hash TEXT
             )"""
         )
+        columns = {row[1] for row in self._database.execute("PRAGMA table_info(approval_requests)")}
+        if "call_hash" not in columns:
+            # Stores created before exact-call binding: add the column in place.
+            self._database.execute("ALTER TABLE approval_requests ADD COLUMN call_hash TEXT")
         self._database.commit()
 
     def create(self, request: ApprovalRequest) -> None:
         with self._lock:
             try:
                 self._database.execute(
-                    "INSERT INTO approval_requests VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO approval_requests (request_id, action, capability, subject, requester, summary, "
+                    "expires_at, status, approver, decided_at, call_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         request.request_id,
                         request.action,
@@ -228,6 +292,7 @@ class SQLiteApprovalStore:
                         request.status,
                         request.approver,
                         request.decided_at,
+                        request.call_hash,
                     ),
                 )
                 self._database.commit()
@@ -238,7 +303,8 @@ class SQLiteApprovalStore:
     def get(self, request_id: str) -> Optional[ApprovalRequest]:
         with self._lock:
             row = self._database.execute(
-                "SELECT request_id, action, capability, subject, requester, summary, expires_at, status, approver, decided_at "
+                "SELECT request_id, action, capability, subject, requester, summary, expires_at, status, approver, "
+                "decided_at, call_hash "
                 "FROM approval_requests WHERE request_id = ?",
                 (request_id,),
             ).fetchone()
@@ -295,6 +361,7 @@ class SQLiteApprovalStore:
             status=str(row[7]),
             approver=None if row[8] is None else str(row[8]),
             decided_at=None if row[9] is None else int(cast(int, row[9])),
+            call_hash=None if row[10] is None else str(row[10]),
         )
 
 
@@ -467,9 +534,27 @@ class ApprovalGatekeeper:
         ttl_seconds: int = 900,
         request_id: Optional[str] = None,
         now: Optional[int] = None,
+        params: Optional[Mapping[str, Any]] = None,
+        amount_usd: Optional[float] = None,
     ) -> ApprovalRequest:
+        """Create a pending approval.
+
+        Pass ``params`` (and ``amount_usd`` for a payment) to bind the
+        approval to the exact call: the request then carries
+        ``call_hash(capability=..., target=subject, params=..., amount_usd=...)``
+        and its evidence is version 1.1. Without ``params`` the approval
+        covers only the description, which a ``FinalConsequenceAuthorizer``
+        refuses by default.
+        """
         if not 1 <= ttl_seconds <= 3600:
             raise ValueError("approval TTL must be between 1 and 3600 seconds")
+        if amount_usd is not None and params is None:
+            raise ValueError("amount_usd binds an exact call; pass params as well")
+        bound = (
+            call_hash(capability=capability, target=subject, params=params, amount_usd=amount_usd)
+            if params is not None
+            else None
+        )
         issued = int(time.time()) if now is None else now
         request = ApprovalRequest(
             request_id=request_id or secrets.token_urlsafe(16),
@@ -479,6 +564,7 @@ class ApprovalGatekeeper:
             requester=requester,
             summary=summary,
             expires_at=issued + ttl_seconds,
+            call_hash=bound,
         )
         self._store.create(request)
         return request

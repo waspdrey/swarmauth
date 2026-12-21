@@ -48,6 +48,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- OAuth Rich Authorization Requests profile (SPEC.md §14). A verified JCT's
+  grant can be published as one RFC 9396 `authorization_details` object of
+  type `https://waspdrey.github.io/swarmauth/rar/capability/v1`, without
+  changing the JCT or its signed bytes. `to_authorization_details` /
+  `from_authorization_details` (Python), `toAuthorizationDetails` /
+  `fromAuthorizationDetails` (TypeScript, JavaScript) and
+  `ToAuthorizationDetails` / `FromAuthorizationDetails` (Go) are checked
+  against the new shared `spec/test-vectors/rar-vectors.json`. JSON Schema in
+  `spec/rar/`, also served at the type URI.
+- RFC 7662 introspection: `swarmauth.introspect`, `ControlPlane.introspect`
+  and `POST /introspect` on `ControlPlaneHTTPApp` (role `introspector`)
+  return `authorization_details` at the top level. Refused tokens answer
+  `{"active": false}` only.
+- `OAuthDelegationAdapter` reads an upstream token's `authorization_details`
+  as well as `scope`; its limits and pins bound the issued JCT.
+  `scope_to_capability` is now optional.
+- Issuer ceilings, the two-scope check (§14.6): `KeyRegistry` can hold, per
+  issuer, the most that issuer may ever authorize. Verification rejects a
+  token outside it with `POLICY_VIOLATION`, so a leaked or misused signing
+  key can no longer mint authority its owner was never given. In all four
+  SDKs; opt-in, nothing changes for issuers without a ceiling.
+- README: an OAuth RAR section, and a related-work section citing AuTHENA
+  (Guo et al., JPMorgan Chase & Co., arXiv:2612.19981).
+- Exact-call approvals (§14.7): `ApprovalGatekeeper.request(params=...,
+  amount_usd=...)` binds an approval to the capability, target, parameters
+  and amount through `call_hash`, carried in approval evidence version 1.1.
+
+### Changed
+
+- `FinalConsequenceAuthorizer` recomputes the call hash before commit and
+  rejects a call that differs from the approved one, or a token that does
+  not pin every approved parameter. It refuses version 1.0 (unbound)
+  approval evidence unless created with `allow_unbound_approvals=True`.
+  Version 1.0 evidence still parses and still verifies against its store,
+  and its bytes and digests are unchanged.
+- `SQLiteApprovalStore` adds a `call_hash` column to existing databases on
+  open.
+- `ControlPlaneHTTPApp` responses carry `Cache-Control: no-store`.
+
 - Go SDK in `go/` (`github.com/waspdrey/swarmauth/go`), restored from the
   work merged in #8/#9 that dropped off `main`. It verifies JCTs against the
   shared test vectors, enforces audience, capability, parameter pins and

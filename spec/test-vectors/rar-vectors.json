@@ -1,0 +1,1368 @@
+{
+  "spec_version": "0.1.0-draft",
+  "profile": "SPEC.md §14 OAuth RAR profile",
+  "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+  "root_public_key_hex": "03a107bff3ce10be1d70dd18e74bc09967e4d6309ba50d5f1ddc8664125531b8",
+  "delegate_public_key_hex": "29acbae141bccaf0b22e1a94d34d0bc7361e526d0bfe12c89794bc9322966dd7",
+  "projection_cases": [
+    {
+      "name": "minimal",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpyZWFkX2ludm9pY2UiXSwiY29uc3RyYWludHMiOnsiYWxsb3dlZF9wYXJhbXMiOnt9LCJtYXhfYW1vdW50X3VzZCI6bnVsbCwibWF4X2NhbGxzIjpudWxsLCJyYXRlX2xpbWl0X3Blcl9taW4iOm51bGx9LCJleHAiOjE3MDAwMDAwMzAsImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiYWdlbnQ6cmVxdWVzdGVyLTAxIiwianRpIjoicmFyLXZlY3Rvci1taW4iLCJzdWIiOiJ0b29sOnJlYWRfaW52b2ljZSJ9.U0A_j3P9gMzj0-P5RQ6YhW-xwHUjZWCCr-O5sq-wGBuIrs4lRkIdcbJBwv2RFtgJB4BoPqL3bWvGWpKvqY0JBA",
+      "options": {},
+      "expected": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:read_invoice"
+        ],
+        "actions": [
+          "tool:read_invoice"
+        ]
+      }
+    },
+    {
+      "name": "all_constraints",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "options": {},
+      "expected": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout",
+          "tool:read_invoice"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "1000.0"
+          },
+          "rate_limit_per_min": 5
+        },
+        "params": {
+          "destination_account": "acct_123",
+          "memo": null,
+          "priority": 2,
+          "urgent": true
+        }
+      }
+    },
+    {
+      "name": "delegable_parent",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDoqIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyJ9LCJtYXhfYW1vdW50X3VzZCI6NTAuNSwibWF4X2NhbGxzIjozLCJyYXRlX2xpbWl0X3Blcl9taW4iOm51bGx9LCJkbGciOiJhZ2VudDp3b3JrZXItMDIiLCJleHAiOjE3MDAwMDAwMzAsImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiYWdlbnQ6cmVxdWVzdGVyLTAxIiwianRpIjoicmFyLXZlY3Rvci1wYXJlbnQiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.YQqyLL5152coAFiteObnDZq5ciTyoPbRKAW6TnggxcoVLAqnx_5DtDhSYWn31rAv8d0fiWsrziMEykG6r5y0CQ",
+      "options": {},
+      "expected": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:*"
+        ],
+        "limits": {
+          "max_calls": 3,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "50.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        },
+        "delegation": {
+          "may_delegate_to": "agent:worker-02"
+        }
+      }
+    },
+    {
+      "name": "delegated_child",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IktheTY0VUc4eXZDeUxocVUwMDBMeHpZZVVtMExfaExJbDVTOGt5S1diZGMiLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCJdLCJjb25zdHJhaW50cyI6eyJhbGxvd2VkX3BhcmFtcyI6eyJkZXN0aW5hdGlvbl9hY2NvdW50IjoiYWNjdF8xMjMifSwibWF4X2Ftb3VudF91c2QiOjFlLTA1LCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6bnVsbH0sImV4cCI6MTcwMDAwMDAyMCwiaWF0IjoxNzAwMDAwMDAxLCJpc3MiOiJhZ2VudDp3b3JrZXItMDIiLCJqdGkiOiJyYXItdmVjdG9yLWNoaWxkIiwicHJmIjoiZXlKaGJHY2lPaUpGWkVSVFFTSXNJbXRwWkNJNklrRTJSVWgyWDFCUFJVdzBaR05PTUZrMU1IWkJiVmRtYXpGcVEySndVVEZtU0dSNVIxcENTbFpOWW1jaUxDSjBlWEFpT2lKS1ExUWlmUS5leUpqWVhCaFltbHNhWFJwWlhNaU9sc2lkRzl2YkRvcUlsMHNJbU52Ym5OMGNtRnBiblJ6SWpwN0ltRnNiRzkzWldSZmNHRnlZVzF6SWpwN0ltUmxjM1JwYm1GMGFXOXVYMkZqWTI5MWJuUWlPaUpoWTJOMFh6RXlNeUo5TENKdFlYaGZZVzF2ZFc1MFgzVnpaQ0k2TlRBdU5Td2liV0Y0WDJOaGJHeHpJam96TENKeVlYUmxYMnhwYldsMFgzQmxjbDl0YVc0aU9tNTFiR3g5TENKa2JHY2lPaUpoWjJWdWREcDNiM0pyWlhJdE1ESWlMQ0psZUhBaU9qRTNNREF3TURBd016QXNJbWxoZENJNk1UY3dNREF3TURBd01Dd2lhWE56SWpvaVlXZGxiblE2Y21WeGRXVnpkR1Z5TFRBeElpd2lhblJwSWpvaWNtRnlMWFpsWTNSdmNpMXdZWEpsYm5RaUxDSnpkV0lpT2lKMGIyOXNPbkJ5YjJObGMzTmZjR0Y1YjNWMEluMC5ZUXF5TEw1MTUyY29BRml0ZU9ibkRacTVjaVR5b1BiUktBVzZUbmdneGNvVkxBcW54XzVEdERoU1lXbjMxckF2OGQwZmlXc3J6aU1FeWtHNnI1eTBDUSIsInN1YiI6InRvb2w6cHJvY2Vzc19wYXlvdXQifQ.O4iv-nGb2gQDqKwn7smszYNg_gar4rbzwusYCZWxujelaYDVDMNEv0wqiqlpZUD9ZjLEXi3mUMZ4ASU5uPixCw",
+      "options": {},
+      "expected": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "0.00001"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        },
+        "parent": {
+          "iss": "agent:requester-01",
+          "jti": "rar-vector-parent",
+          "token_hash": "fe4598b25d9b4de4c7fd0b34acc32e8727325206ad487167f18a60450abef80f"
+        }
+      }
+    },
+    {
+      "name": "approval_bound",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "options": {
+        "approval_call_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+      },
+      "expected": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout",
+          "tool:read_invoice"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "1000.0"
+          },
+          "rate_limit_per_min": 5
+        },
+        "params": {
+          "destination_account": "acct_123",
+          "memo": null,
+          "priority": 2,
+          "urgent": true
+        },
+        "approval": {
+          "required": true,
+          "call_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa1"
+        }
+      }
+    },
+    {
+      "name": "governance_fields",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpyZWFkX2ludm9pY2UiXSwiY29uc3RyYWludHMiOnsiYWxsb3dlZF9wYXJhbXMiOnt9LCJtYXhfYW1vdW50X3VzZCI6bnVsbCwibWF4X2NhbGxzIjpudWxsLCJyYXRlX2xpbWl0X3Blcl9taW4iOm51bGx9LCJleHAiOjE3MDAwMDAwMzAsImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiYWdlbnQ6cmVxdWVzdGVyLTAxIiwianRpIjoicmFyLXZlY3Rvci1taW4iLCJzdWIiOiJ0b29sOnJlYWRfaW52b2ljZSJ9.U0A_j3P9gMzj0-P5RQ6YhW-xwHUjZWCCr-O5sq-wGBuIrs4lRkIdcbJBwv2RFtgJB4BoPqL3bWvGWpKvqY0JBA",
+      "options": {
+        "purpose": "Pay an approved supplier invoice",
+        "accountable_owner": "role:finance-controller",
+        "exclusions": [
+          "tool:delete_invoice"
+        ]
+      },
+      "expected": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:read_invoice"
+        ],
+        "actions": [
+          "tool:read_invoice"
+        ],
+        "purpose": "Pay an approved supplier invoice",
+        "accountable_owner": "role:finance-controller",
+        "exclusions": [
+          "tool:delete_invoice"
+        ]
+      }
+    },
+    {
+      "name": "unicode_and_large_amount",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpjYWZcdTAwZTkiXSwiY29uc3RyYWludHMiOnsiYWxsb3dlZF9wYXJhbXMiOnt9LCJtYXhfYW1vdW50X3VzZCI6MWUrMTYsIm1heF9jYWxscyI6bnVsbCwicmF0ZV9saW1pdF9wZXJfbWluIjpudWxsfSwiZXhwIjoxNzAwMDAwMDMwLCJpYXQiOjE3MDAwMDAwMDAsImlzcyI6ImFnZW50OnJlcXVlc3Rlci0wMSIsImp0aSI6InJhci12ZWN0b3ItdW5pY29kZSIsInN1YiI6InRvb2w6Y2FmXHUwMGU5In0.XzFA9iNJ4HniT6M_IaYjUNmDiVQfiknid2I9v3oqsQ4JPi8OHE2od-Gg5RqXmDu5xrpJTW7eDpfqBEP8gsl2BA",
+      "options": {},
+      "expected": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:café"
+        ],
+        "actions": [
+          "tool:café"
+        ],
+        "limits": {
+          "max_amount": {
+            "currency": "USD",
+            "amount": "10000000000000000.0"
+          }
+        }
+      }
+    }
+  ],
+  "parse_cases": [
+    {
+      "name": "single_object",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": true,
+      "roundtrip": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      }
+    },
+    {
+      "name": "array_with_other_types",
+      "input": [
+        {
+          "type": "payment_initiation",
+          "actions": [
+            "initiate"
+          ],
+          "locations": [
+            "https://bank.example"
+          ]
+        },
+        {
+          "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+          "locations": [
+            "tool:process_payout"
+          ],
+          "actions": [
+            "tool:process_payout"
+          ],
+          "limits": {
+            "max_calls": 1,
+            "max_amount": {
+              "currency": "USD",
+              "amount": "25.5"
+            }
+          },
+          "params": {
+            "destination_account": "acct_123"
+          }
+        }
+      ],
+      "valid": true,
+      "roundtrip": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      }
+    },
+    {
+      "name": "ceiling_without_locations",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "limits": {
+          "rate_limit_per_min": 10
+        }
+      },
+      "valid": true,
+      "roundtrip": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "limits": {
+          "rate_limit_per_min": 10
+        }
+      }
+    },
+    {
+      "name": "approval_required_without_hash",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:x"
+        ],
+        "approval": {
+          "required": true
+        }
+      },
+      "valid": true,
+      "roundtrip": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:x"
+        ],
+        "approval": {
+          "required": true
+        }
+      }
+    },
+    {
+      "name": "wrong_type",
+      "input": {
+        "type": "urn:other",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "unknown_field",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        },
+        "identifier": "acct_123"
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "missing_actions",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:x"
+        ]
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "empty_actions",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "duplicate_actions",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:x",
+          "tool:x"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "non_string_action",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          1
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "empty_locations",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "unknown_limit",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_tokens": 5
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "empty_limits",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {},
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "zero_max_calls",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 0
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "bool_max_calls",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": true
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "float_max_calls",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1.5
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "numeric_amount",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_amount": {
+            "currency": "USD",
+            "amount": 25.5
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "exponent_amount",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_amount": {
+            "currency": "USD",
+            "amount": "1e3"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "negative_amount",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_amount": {
+            "currency": "USD",
+            "amount": "-1.0"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "padded_amount",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_amount": {
+            "currency": "USD",
+            "amount": "01.0"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "other_currency",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_amount": {
+            "currency": "EUR",
+            "amount": "1.0"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "amount_extra_field",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_amount": {
+            "currency": "USD",
+            "amount": "1.0",
+            "x": 1
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "empty_params",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {}
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "params_not_object",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": [
+          "acct_123"
+        ]
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "delegation_extra_field",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        },
+        "delegation": {
+          "may_delegate_to": "agent:w",
+          "depth": 2
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "parent_bad_hash",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        },
+        "parent": {
+          "iss": "agent:a",
+          "jti": "j",
+          "token_hash": "ABC"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "delegation_and_parent",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        },
+        "delegation": {
+          "may_delegate_to": "agent:w"
+        },
+        "parent": {
+          "iss": "agent:a",
+          "jti": "j",
+          "token_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "approval_not_required",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        },
+        "approval": {
+          "required": false
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "approval_bad_hash",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        },
+        "approval": {
+          "required": true,
+          "call_hash": "xyz"
+        }
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "empty_purpose",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        },
+        "purpose": ""
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "empty_exclusions",
+      "input": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "locations": [
+          "tool:process_payout"
+        ],
+        "actions": [
+          "tool:process_payout"
+        ],
+        "limits": {
+          "max_calls": 1,
+          "max_amount": {
+            "currency": "USD",
+            "amount": "25.5"
+          }
+        },
+        "params": {
+          "destination_account": "acct_123"
+        },
+        "exclusions": []
+      },
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "two_swarmauth_objects",
+      "input": [
+        {
+          "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+          "locations": [
+            "tool:process_payout"
+          ],
+          "actions": [
+            "tool:process_payout"
+          ],
+          "limits": {
+            "max_calls": 1,
+            "max_amount": {
+              "currency": "USD",
+              "amount": "25.5"
+            }
+          },
+          "params": {
+            "destination_account": "acct_123"
+          }
+        },
+        {
+          "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+          "locations": [
+            "tool:process_payout"
+          ],
+          "actions": [
+            "tool:process_payout"
+          ],
+          "limits": {
+            "max_calls": 1,
+            "max_amount": {
+              "currency": "USD",
+              "amount": "25.5"
+            }
+          },
+          "params": {
+            "destination_account": "acct_123"
+          }
+        }
+      ],
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "no_swarmauth_object",
+      "input": [
+        {
+          "type": "payment_initiation",
+          "actions": [
+            "initiate"
+          ],
+          "locations": [
+            "https://bank.example"
+          ]
+        }
+      ],
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "array_entry_not_object",
+      "input": [
+        {
+          "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+          "locations": [
+            "tool:process_payout"
+          ],
+          "actions": [
+            "tool:process_payout"
+          ],
+          "limits": {
+            "max_calls": 1,
+            "max_amount": {
+              "currency": "USD",
+              "amount": "25.5"
+            }
+          },
+          "params": {
+            "destination_account": "acct_123"
+          }
+        },
+        "tool:x"
+      ],
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    },
+    {
+      "name": "not_an_object",
+      "input": "tool:x",
+      "valid": false,
+      "error_code": "INVALID_AUTHORIZATION_DETAILS"
+    }
+  ],
+  "amount_cases": [
+    {
+      "value": 0.0,
+      "text": "0.0"
+    },
+    {
+      "value": 1.0,
+      "text": "1.0"
+    },
+    {
+      "value": 25.0,
+      "text": "25.0"
+    },
+    {
+      "value": 25.5,
+      "text": "25.5"
+    },
+    {
+      "value": 0.1,
+      "text": "0.1"
+    },
+    {
+      "value": 1000.0,
+      "text": "1000.0"
+    },
+    {
+      "value": 1e-05,
+      "text": "0.00001"
+    },
+    {
+      "value": 123456789.125,
+      "text": "123456789.125"
+    },
+    {
+      "value": 1e+16,
+      "text": "10000000000000000.0"
+    },
+    {
+      "value": 1.5e-07,
+      "text": "0.00000015"
+    },
+    {
+      "value": 9007199254740992.0,
+      "text": "9007199254740992.0"
+    }
+  ],
+  "ceiling_cases": [
+    {
+      "name": "wildcard_actions_any_audience",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ]
+      },
+      "expect": "within"
+    },
+    {
+      "name": "exact_audience",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "locations": [
+          "tool:process_payout"
+        ]
+      },
+      "expect": "within"
+    },
+    {
+      "name": "wildcard_audience",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "locations": [
+          "tool:*"
+        ]
+      },
+      "expect": "within"
+    },
+    {
+      "name": "audience_outside",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "locations": [
+          "tool:read_invoice"
+        ]
+      },
+      "expect": "POLICY_VIOLATION"
+    },
+    {
+      "name": "capability_outside",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:process_payout"
+        ]
+      },
+      "expect": "POLICY_VIOLATION"
+    },
+    {
+      "name": "excluded_capability",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "exclusions": [
+          "tool:read_invoice"
+        ]
+      },
+      "expect": "POLICY_VIOLATION"
+    },
+    {
+      "name": "excluded_by_overlap",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDoqIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyJ9LCJtYXhfYW1vdW50X3VzZCI6NTAuNSwibWF4X2NhbGxzIjozLCJyYXRlX2xpbWl0X3Blcl9taW4iOm51bGx9LCJkbGciOiJhZ2VudDp3b3JrZXItMDIiLCJleHAiOjE3MDAwMDAwMzAsImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiYWdlbnQ6cmVxdWVzdGVyLTAxIiwianRpIjoicmFyLXZlY3Rvci1wYXJlbnQiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.YQqyLL5152coAFiteObnDZq5ciTyoPbRKAW6TnggxcoVLAqnx_5DtDhSYWn31rAv8d0fiWsrziMEykG6r5y0CQ",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "exclusions": [
+          "tool:delete_invoice"
+        ],
+        "delegation": {
+          "may_delegate_to": "agent:worker-02"
+        }
+      },
+      "expect": "POLICY_VIOLATION"
+    },
+    {
+      "name": "max_calls_within",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "limits": {
+          "max_calls": 1
+        }
+      },
+      "expect": "within"
+    },
+    {
+      "name": "max_calls_missing_on_token",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpyZWFkX2ludm9pY2UiXSwiY29uc3RyYWludHMiOnsiYWxsb3dlZF9wYXJhbXMiOnt9LCJtYXhfYW1vdW50X3VzZCI6bnVsbCwibWF4X2NhbGxzIjpudWxsLCJyYXRlX2xpbWl0X3Blcl9taW4iOm51bGx9LCJleHAiOjE3MDAwMDAwMzAsImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiYWdlbnQ6cmVxdWVzdGVyLTAxIiwianRpIjoicmFyLXZlY3Rvci1taW4iLCJzdWIiOiJ0b29sOnJlYWRfaW52b2ljZSJ9.U0A_j3P9gMzj0-P5RQ6YhW-xwHUjZWCCr-O5sq-wGBuIrs4lRkIdcbJBwv2RFtgJB4BoPqL3bWvGWpKvqY0JBA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "limits": {
+          "max_calls": 5
+        }
+      },
+      "expect": "POLICY_VIOLATION"
+    },
+    {
+      "name": "amount_over",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "limits": {
+          "max_amount": {
+            "currency": "USD",
+            "amount": "999.99"
+          }
+        }
+      },
+      "expect": "POLICY_VIOLATION"
+    },
+    {
+      "name": "amount_equal",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "limits": {
+          "max_amount": {
+            "currency": "USD",
+            "amount": "1000.0"
+          }
+        }
+      },
+      "expect": "within"
+    },
+    {
+      "name": "rate_over",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "limits": {
+          "rate_limit_per_min": 4
+        }
+      },
+      "expect": "POLICY_VIOLATION"
+    },
+    {
+      "name": "pin_matches",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "expect": "within"
+    },
+    {
+      "name": "pin_differs",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "params": {
+          "destination_account": "acct_999"
+        }
+      },
+      "expect": "POLICY_VIOLATION"
+    },
+    {
+      "name": "pin_type_differs",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpwcm9jZXNzX3BheW91dCIsInRvb2w6cmVhZF9pbnZvaWNlIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyIsIm1lbW8iOm51bGwsInByaW9yaXR5IjoyLCJ1cmdlbnQiOnRydWV9LCJtYXhfYW1vdW50X3VzZCI6MTAwMC4wLCJtYXhfY2FsbHMiOjEsInJhdGVfbGltaXRfcGVyX21pbiI6NX0sImV4cCI6MTcwMDAwMDAzMCwiaWF0IjoxNzAwMDAwMDAwLCJpc3MiOiJhZ2VudDpyZXF1ZXN0ZXItMDEiLCJqdGkiOiJyYXItdmVjdG9yLXJvb3QiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.sVSZKj0KlNAmnT1SO2UG76X5l3ew-x-Mumye3Cuymj0P6_td2Ym5DbiVNzH2cWz-7IMFlycGs0tr0BODFxn_DA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "params": {
+          "urgent": 1
+        }
+      },
+      "expect": "POLICY_VIOLATION"
+    },
+    {
+      "name": "pin_missing_on_token",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDpyZWFkX2ludm9pY2UiXSwiY29uc3RyYWludHMiOnsiYWxsb3dlZF9wYXJhbXMiOnt9LCJtYXhfYW1vdW50X3VzZCI6bnVsbCwibWF4X2NhbGxzIjpudWxsLCJyYXRlX2xpbWl0X3Blcl9taW4iOm51bGx9LCJleHAiOjE3MDAwMDAwMzAsImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiYWdlbnQ6cmVxdWVzdGVyLTAxIiwianRpIjoicmFyLXZlY3Rvci1taW4iLCJzdWIiOiJ0b29sOnJlYWRfaW52b2ljZSJ9.U0A_j3P9gMzj0-P5RQ6YhW-xwHUjZWCCr-O5sq-wGBuIrs4lRkIdcbJBwv2RFtgJB4BoPqL3bWvGWpKvqY0JBA",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "params": {
+          "destination_account": "acct_123"
+        }
+      },
+      "expect": "POLICY_VIOLATION"
+    },
+    {
+      "name": "delegation_not_allowed",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDoqIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyJ9LCJtYXhfYW1vdW50X3VzZCI6NTAuNSwibWF4X2NhbGxzIjozLCJyYXRlX2xpbWl0X3Blcl9taW4iOm51bGx9LCJkbGciOiJhZ2VudDp3b3JrZXItMDIiLCJleHAiOjE3MDAwMDAwMzAsImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiYWdlbnQ6cmVxdWVzdGVyLTAxIiwianRpIjoicmFyLXZlY3Rvci1wYXJlbnQiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.YQqyLL5152coAFiteObnDZq5ciTyoPbRKAW6TnggxcoVLAqnx_5DtDhSYWn31rAv8d0fiWsrziMEykG6r5y0CQ",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ]
+      },
+      "expect": "POLICY_VIOLATION"
+    },
+    {
+      "name": "delegation_allowed",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDoqIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyJ9LCJtYXhfYW1vdW50X3VzZCI6NTAuNSwibWF4X2NhbGxzIjozLCJyYXRlX2xpbWl0X3Blcl9taW4iOm51bGx9LCJkbGciOiJhZ2VudDp3b3JrZXItMDIiLCJleHAiOjE3MDAwMDAwMzAsImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiYWdlbnQ6cmVxdWVzdGVyLTAxIiwianRpIjoicmFyLXZlY3Rvci1wYXJlbnQiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.YQqyLL5152coAFiteObnDZq5ciTyoPbRKAW6TnggxcoVLAqnx_5DtDhSYWn31rAv8d0fiWsrziMEykG6r5y0CQ",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "delegation": {
+          "may_delegate_to": "agent:worker-02"
+        }
+      },
+      "expect": "within"
+    },
+    {
+      "name": "delegation_to_other",
+      "token": "eyJhbGciOiJFZERTQSIsImtpZCI6IkE2RUh2X1BPRUw0ZGNOMFk1MHZBbVdmazFqQ2JwUTFmSGR5R1pCSlZNYmciLCJ0eXAiOiJKQ1QifQ.eyJjYXBhYmlsaXRpZXMiOlsidG9vbDoqIl0sImNvbnN0cmFpbnRzIjp7ImFsbG93ZWRfcGFyYW1zIjp7ImRlc3RpbmF0aW9uX2FjY291bnQiOiJhY2N0XzEyMyJ9LCJtYXhfYW1vdW50X3VzZCI6NTAuNSwibWF4X2NhbGxzIjozLCJyYXRlX2xpbWl0X3Blcl9taW4iOm51bGx9LCJkbGciOiJhZ2VudDp3b3JrZXItMDIiLCJleHAiOjE3MDAwMDAwMzAsImlhdCI6MTcwMDAwMDAwMCwiaXNzIjoiYWdlbnQ6cmVxdWVzdGVyLTAxIiwianRpIjoicmFyLXZlY3Rvci1wYXJlbnQiLCJzdWIiOiJ0b29sOnByb2Nlc3NfcGF5b3V0In0.YQqyLL5152coAFiteObnDZq5ciTyoPbRKAW6TnggxcoVLAqnx_5DtDhSYWn31rAv8d0fiWsrziMEykG6r5y0CQ",
+      "ceiling": {
+        "type": "https://waspdrey.github.io/swarmauth/rar/capability/v1",
+        "actions": [
+          "tool:*"
+        ],
+        "delegation": {
+          "may_delegate_to": "agent:other"
+        }
+      },
+      "expect": "POLICY_VIOLATION"
+    }
+  ]
+}

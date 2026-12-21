@@ -109,7 +109,7 @@ class AuthorizationEnvelope(BaseModel):
             "VALIDITY": self.validity.model_dump(mode="json"),
         }
         if self.approval_evidence is not None:
-            result["APPROVAL_EVIDENCE"] = self.approval_evidence.model_dump(mode="json")
+            result["APPROVAL_EVIDENCE"] = self.approval_evidence.as_dict()
         return result
 
     @classmethod

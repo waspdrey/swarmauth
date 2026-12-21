@@ -29,7 +29,21 @@ export type { UsageRecorder, VerifyAndCheckOptions } from "./usage.js";
 export { Grant, IssuerPolicy, TokenIssuer } from "./policy.js";
 export type { GrantOptions, IssuanceRequest } from "./policy.js";
 export {
+  AMOUNT_CURRENCY,
+  RAR_TYPE,
+  assertWithinCeiling,
+  formatAmount,
+  fromAuthorizationDetails,
+  grantToAuthorizationDetails,
+  parentTokenHash,
+  parseAmount,
+  toAuthorizationDetails,
+  validateCeiling,
+} from "./rar.js";
+export type { AuthorizationDetail, ParentRef, ProjectionOptions, RarGrant } from "./rar.js";
+export {
   AudienceMismatchError,
+  AuthorizationDetailsError,
   CapabilityViolationError,
   ConstraintViolationError,
   DelegationError,

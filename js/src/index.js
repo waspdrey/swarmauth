@@ -3,7 +3,7 @@
  * Verify tokens against spec/test-vectors/vectors.json before trusting a change.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createPrivateKey, createPublicKey, randomBytes, sign, verify as verifyEd25519 } from "node:crypto";
+import { createHash, createPrivateKey, createPublicKey, randomBytes, sign, verify as verifyEd25519 } from "node:crypto";
 
 export const MAX_TTL_SECONDS = 30;
 /** Largest clock-skew allowance a verifier may use. Revocation stores and
@@ -64,7 +64,7 @@ export function pythonFloatRepr(value) {
   return `${sign}${digits.slice(0, intLen)}.${digits.slice(intLen)}`;
 }
 
-const formatAmount = pythonFloatRepr;
+const wireAmount = pythonFloatRepr;
 
 /** Python `json.dumps(..., ensure_ascii=True)` string encoding: every
  * character outside printable ASCII is `\uXXXX`-escaped. */
@@ -95,7 +95,7 @@ export function canonicalJson(value) {
 
 function constraintsWire(constraints = {}) {
   const allowed = constraints.allowed_params ?? {};
-  const amount = constraints.max_amount_usd == null ? "null" : formatAmount(constraints.max_amount_usd);
+  const amount = constraints.max_amount_usd == null ? "null" : wireAmount(constraints.max_amount_usd);
   const calls = constraints.max_calls == null ? "null" : String(constraints.max_calls);
   const rate = constraints.rate_limit_per_min == null ? "null" : String(constraints.rate_limit_per_min);
   return `{"allowed_params":${encode(allowed)},"max_amount_usd":${amount},"max_calls":${calls},"rate_limit_per_min":${rate}}`;
@@ -382,6 +382,8 @@ function verifyCore(token, options, holder) {
   const now = options.now ?? Math.floor(Date.now() / 1000);
   checkLifetime({ iat: claims.iat, exp: claims.exp, leewaySeconds: resolveLeeway(options), now });
   if (syncRevoked(options.revocationStore, claims.iss, claims.jti)) fail("TOKEN_REVOKED", `Token '${claims.jti}' has been revoked`);
+  const ceiling = options.registry?.ceilingFor(claims.iss);
+  if (ceiling) assertWithinCeiling(claims, ceiling);
   return claims;
 }
 
@@ -504,10 +506,14 @@ export class KeyRegistry {
   constructor() {
     this.roots = new Map();
     this.holders = new Map();
+    this.ceilings = new Map();
   }
 
-  register(iss, publicKey, { rotate = false } = {}) {
+  /** `ceiling`, when given, is also set as the issuer's ceiling (see
+   * `setCeiling`); omitting it keeps any ceiling already set. */
+  register(iss, publicKey, { rotate = false, ceiling } = {}) {
     const key = Buffer.from(publicKey);
+    if (ceiling) this.ceilings.set(iss, validateCeiling(ceiling));
     const existing = this.roots.get(iss) ?? [];
     if (rotate && existing.length) {
       this.roots.set(iss, [key, ...existing.filter((item) => !item.equals(key))]);
@@ -516,8 +522,9 @@ export class KeyRegistry {
     }
   }
 
-  registerHolder(iss, publicKey) {
+  registerHolder(iss, publicKey, { ceiling } = {}) {
     const key = Buffer.from(publicKey);
+    if (ceiling) this.ceilings.set(iss, validateCeiling(ceiling));
     const existing = (this.holders.get(iss) ?? []).filter((item) => !item.equals(key));
     this.holders.set(iss, [key, ...existing]);
   }
@@ -532,10 +539,24 @@ export class KeyRegistry {
     removeKey(this.holders, iss, publicKey);
   }
 
-  /** Stop trusting every root and holder key for `iss`. */
+  /** Stop trusting every root and holder key for `iss`, and drop its ceiling. */
   revokeIssuer(iss) {
     this.roots.delete(iss);
     this.holders.delete(iss);
+    this.ceilings.delete(iss);
+  }
+
+  /** Register the most `iss` may ever authorize (SPEC.md section 14.6): a
+   * grant from `fromAuthorizationDetails`. With one set, `verify` rejects
+   * any token for `iss` (root or holder) outside it with POLICY_VIOLATION.
+   * `null` removes it. */
+  setCeiling(iss, ceiling) {
+    if (ceiling === null) this.ceilings.delete(iss);
+    else this.ceilings.set(iss, validateCeiling(ceiling));
+  }
+
+  ceilingFor(iss) {
+    return this.ceilings.get(iss);
   }
 
   isKnown(iss) {
@@ -903,5 +924,231 @@ export class TokenIssuer {
     const { sub } = parse(parent).claims;
     this.policy?.check({ iss, sub, capabilities, constraints, ttlSeconds });
     return attenuate({ privateKey: this.privateKey, parent, iss, capabilities, constraints, ttlSeconds, revocationStore });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// OAuth 2.0 Rich Authorization Requests (RFC 9396) profile, SPEC.md section
+// 14. Same behavior as swarmauth/rar.py and ts/src/rar.ts, checked against
+// spec/test-vectors/rar-vectors.json. Grants use the wire (snake_case)
+// constraint names this SDK already uses for claims.
+
+export const RAR_TYPE = "https://waspdrey.github.io/swarmauth/rar/capability/v1";
+export const AMOUNT_CURRENCY = "USD";
+const RAR_FIELDS = new Set(["type", "locations", "actions", "limits", "params", "delegation", "parent", "approval", "purpose", "accountable_owner", "exclusions"]);
+const RAR_LIMIT_FIELDS = new Set(["max_calls", "max_amount", "rate_limit_per_min"]);
+const AMOUNT_TEXT = /^(0|[1-9][0-9]*)(\.[0-9]+)?$/;
+const HEX_SHA256 = /^[0-9a-f]{64}$/;
+
+function rarFail(message) {
+  fail("INVALID_AUTHORIZATION_DETAILS", message);
+}
+
+/** Decimal string for an amount: shortest round-trip digits, positional,
+ * at least one digit after the point. */
+export function formatAmount(value) {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) rarFail("amount must be a finite, non-negative number");
+  if (value === 0) return "0.0";
+  const [mantissa, expText] = value.toExponential().split("e");
+  const exponent = Number(expText);
+  const digits = mantissa.replace(".", "");
+  if (exponent < 0) return `0.${"0".repeat(-exponent - 1)}${digits}`;
+  const intLen = exponent + 1;
+  if (digits.length <= intLen) return `${digits}${"0".repeat(intLen - digits.length)}.0`;
+  return `${digits.slice(0, intLen)}.${digits.slice(intLen)}`;
+}
+
+export function parseAmount(text) {
+  if (typeof text !== "string" || !AMOUNT_TEXT.test(text)) rarFail("limits.max_amount.amount must be a plain decimal string");
+  const value = Number(text);
+  if (!Number.isFinite(value)) rarFail("limits.max_amount.amount is out of range");
+  return value;
+}
+
+export function parentTokenHash(parentToken) {
+  return createHash("sha256").update(parentToken, "ascii").digest("hex");
+}
+
+/** Serialize a grant (as returned by `fromAuthorizationDetails`) to its wire object. */
+export function grantToAuthorizationDetails(grant) {
+  const out = { type: RAR_TYPE };
+  if (grant.locations.length) out.locations = [...grant.locations];
+  out.actions = [...grant.actions];
+  const c = grant.constraints;
+  const limits = {};
+  if (c.max_calls != null) limits.max_calls = c.max_calls;
+  if (c.max_amount_usd != null) limits.max_amount = { currency: AMOUNT_CURRENCY, amount: formatAmount(c.max_amount_usd) };
+  if (c.rate_limit_per_min != null) limits.rate_limit_per_min = c.rate_limit_per_min;
+  if (Object.keys(limits).length) out.limits = limits;
+  if (Object.keys(c.allowed_params ?? {}).length) out.params = { ...c.allowed_params };
+  if (grant.delegate !== undefined) out.delegation = { may_delegate_to: grant.delegate };
+  if (grant.parent) out.parent = { iss: grant.parent.iss, jti: grant.parent.jti, token_hash: grant.parent.tokenHash };
+  if (grant.approvalRequired || grant.approvalCallHash !== undefined) {
+    out.approval = grant.approvalCallHash === undefined ? { required: true } : { required: true, call_hash: grant.approvalCallHash };
+  }
+  if (grant.purpose !== undefined) out.purpose = grant.purpose;
+  if (grant.accountableOwner !== undefined) out.accountable_owner = grant.accountableOwner;
+  if (grant.exclusions.length) out.exclusions = [...grant.exclusions];
+  return out;
+}
+
+/** Project verified claims into one SwarmAuth authorization_details object.
+ * Pass claims returned by `verify`. */
+export function toAuthorizationDetails(claims, { approvalCallHash, purpose, accountableOwner, exclusions } = {}) {
+  if (approvalCallHash !== undefined && (typeof approvalCallHash !== "string" || !HEX_SHA256.test(approvalCallHash))) {
+    rarFail("approvalCallHash must be 64 lowercase hex characters");
+  }
+  const grant = {
+    actions: [...claims.capabilities],
+    locations: [claims.sub],
+    constraints: emptyConstraints(claims.constraints ?? {}),
+    approvalRequired: approvalCallHash !== undefined,
+    exclusions: exclusions?.length ? rarStringList(exclusions, "exclusions") : [],
+  };
+  if (claims.dlg !== undefined) grant.delegate = claims.dlg;
+  if (claims.prf !== undefined) {
+    const parent = parse(claims.prf).claims;
+    grant.parent = { iss: parent.iss, jti: parent.jti, tokenHash: parentTokenHash(claims.prf) };
+  }
+  if (approvalCallHash !== undefined) grant.approvalCallHash = approvalCallHash;
+  if (purpose !== undefined) grant.purpose = rarText(purpose, "purpose");
+  if (accountableOwner !== undefined) grant.accountableOwner = rarText(accountableOwner, "accountable_owner");
+  return grantToAuthorizationDetails(grant);
+}
+
+function rarStringList(value, name) {
+  if (!Array.isArray(value) || value.length === 0) rarFail(`${name} must be a non-empty array of strings`);
+  if (value.some((item) => typeof item !== "string" || !item)) rarFail(`${name} must contain only non-empty strings`);
+  if (new Set(value).size !== value.length) rarFail(`${name} must not contain duplicates`);
+  return [...value];
+}
+
+function rarText(value, name) {
+  if (typeof value !== "string" || !value) rarFail(`${name} must be a non-empty string`);
+  return value;
+}
+
+function rarCount(value, name) {
+  if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 1) rarFail(`${name} must be an integer >= 1`);
+  return value;
+}
+
+function exactKeys(value, keys) {
+  const names = Object.keys(value);
+  return names.length === keys.length && keys.every((key) => Object.hasOwn(value, key));
+}
+
+/** Parse one SwarmAuth object, or pick the one SwarmAuth object out of an
+ * authorization_details array. Unknown fields reject the whole object. */
+export function fromAuthorizationDetails(value) {
+  if (Array.isArray(value)) {
+    if (value.some((item) => !isPlainObject(item) || typeof item.type !== "string")) {
+      rarFail("every authorization_details entry must be an object with a string type");
+    }
+    const ours = value.filter((item) => item.type === RAR_TYPE);
+    if (ours.length !== 1) rarFail(`expected exactly one authorization_details object of type ${RAR_TYPE}, found ${ours.length}`);
+    return parseRarObject(ours[0]);
+  }
+  if (isPlainObject(value)) return parseRarObject(value);
+  return rarFail("authorization_details must be an object or an array of objects");
+}
+
+function parseRarObject(value) {
+  if (value.type !== RAR_TYPE) rarFail(`authorization_details type must be ${RAR_TYPE}`);
+  const unknown = Object.keys(value).filter((key) => !RAR_FIELDS.has(key)).sort();
+  if (unknown.length) rarFail(`unknown authorization_details fields: ${unknown.join(", ")}`);
+  const has = (key) => Object.hasOwn(value, key);
+  const locations = has("locations") ? rarStringList(value.locations, "locations") : [];
+  if (!has("actions")) rarFail("authorization_details requires actions");
+  const actions = rarStringList(value.actions, "actions");
+  const constraints = emptyConstraints();
+  if (has("limits")) {
+    const limits = value.limits;
+    if (!isPlainObject(limits) || Object.keys(limits).length === 0) rarFail("limits must be a non-empty object when present");
+    const unknownLimits = Object.keys(limits).filter((key) => !RAR_LIMIT_FIELDS.has(key)).sort();
+    if (unknownLimits.length) rarFail(`unknown limits fields: ${unknownLimits.join(", ")}`);
+    if (Object.hasOwn(limits, "max_calls")) constraints.max_calls = rarCount(limits.max_calls, "limits.max_calls");
+    if (Object.hasOwn(limits, "rate_limit_per_min")) constraints.rate_limit_per_min = rarCount(limits.rate_limit_per_min, "limits.rate_limit_per_min");
+    if (Object.hasOwn(limits, "max_amount")) {
+      const amount = limits.max_amount;
+      if (!isPlainObject(amount) || !exactKeys(amount, ["currency", "amount"])) rarFail("limits.max_amount must have exactly currency and amount");
+      if (amount.currency !== AMOUNT_CURRENCY) rarFail(`limits.max_amount.currency must be ${AMOUNT_CURRENCY}`);
+      constraints.max_amount_usd = parseAmount(amount.amount);
+    }
+  }
+  if (has("params")) {
+    if (!isPlainObject(value.params) || Object.keys(value.params).length === 0 || !isJsonValue(value.params)) {
+      rarFail("params must be a non-empty object of JSON values when present");
+    }
+    constraints.allowed_params = { ...value.params };
+  }
+  const grant = { actions, locations, constraints, approvalRequired: false, exclusions: [] };
+  if (has("delegation")) {
+    if (!isPlainObject(value.delegation) || !exactKeys(value.delegation, ["may_delegate_to"])) rarFail("delegation must have exactly may_delegate_to");
+    grant.delegate = rarText(value.delegation.may_delegate_to, "delegation.may_delegate_to");
+  }
+  if (has("parent")) {
+    const parent = value.parent;
+    if (!isPlainObject(parent) || !exactKeys(parent, ["iss", "jti", "token_hash"])) rarFail("parent must have exactly iss, jti and token_hash");
+    if (typeof parent.token_hash !== "string" || !HEX_SHA256.test(parent.token_hash)) rarFail("parent.token_hash must be 64 lowercase hex characters");
+    grant.parent = { iss: rarText(parent.iss, "parent.iss"), jti: rarText(parent.jti, "parent.jti"), tokenHash: parent.token_hash };
+  }
+  if (grant.delegate !== undefined && grant.parent) rarFail("a delegated child cannot itself carry delegation");
+  if (has("approval")) {
+    const approval = value.approval;
+    if (!isPlainObject(approval) || !Object.hasOwn(approval, "required") || Object.keys(approval).some((key) => key !== "required" && key !== "call_hash")) {
+      rarFail("approval must have required and optionally call_hash");
+    }
+    if (approval.required !== true) rarFail("approval.required must be true when approval is present");
+    grant.approvalRequired = true;
+    if (Object.hasOwn(approval, "call_hash")) {
+      if (typeof approval.call_hash !== "string" || !HEX_SHA256.test(approval.call_hash)) rarFail("approval.call_hash must be 64 lowercase hex characters");
+      grant.approvalCallHash = approval.call_hash;
+    }
+  }
+  if (has("purpose")) grant.purpose = rarText(value.purpose, "purpose");
+  if (has("accountable_owner")) grant.accountableOwner = rarText(value.accountable_owner, "accountable_owner");
+  if (has("exclusions")) grant.exclusions = rarStringList(value.exclusions, "exclusions");
+  return grant;
+}
+
+/** Reject grants that cannot be a standing ceiling. */
+export function validateCeiling(ceiling) {
+  if (!isPlainObject(ceiling) || !Array.isArray(ceiling.actions) || !isPlainObject(ceiling.constraints)) {
+    throw new TypeError("ceiling must be a grant from fromAuthorizationDetails");
+  }
+  if (ceiling.parent || ceiling.approvalCallHash !== undefined) rarFail("a ceiling cannot carry parent or approval.call_hash");
+  return ceiling;
+}
+
+/** Throw POLICY_VIOLATION unless the token fits inside `ceiling` (SPEC.md
+ * section 14.6: the section 12 attenuation rules against the issuer's
+ * registered ceiling). */
+export function assertWithinCeiling(claims, ceiling) {
+  const iss = claims.iss;
+  if (ceiling.locations.length && !capabilityCovered(claims.sub, ceiling.locations)) {
+    fail("POLICY_VIOLATION", `Audience '${claims.sub}' is outside the ceiling registered for '${iss}'`);
+  }
+  for (const capability of claims.capabilities) {
+    if (!capabilityCovered(capability, ceiling.actions)) {
+      fail("POLICY_VIOLATION", `Capability '${capability}' is outside the ceiling registered for '${iss}'`);
+    }
+    if (ceiling.exclusions.some((excluded) => capabilityCovered(capability, [excluded]) || capabilityCovered(excluded, [capability]))) {
+      fail("POLICY_VIOLATION", `Capability '${capability}' is excluded by the ceiling registered for '${iss}'`);
+    }
+  }
+  const token = claims.constraints ?? {};
+  const limits = ceiling.constraints;
+  for (const name of ["max_calls", "max_amount_usd", "rate_limit_per_min"]) {
+    if (limitIsWider(token[name], limits[name])) fail("POLICY_VIOLATION", `${name} is outside the ceiling registered for '${iss}'`);
+  }
+  const pins = token.allowed_params ?? {};
+  for (const [key, expected] of Object.entries(limits.allowed_params ?? {})) {
+    if (!Object.hasOwn(pins, key) || !jsonValuesEqual(pins[key], expected)) {
+      fail("POLICY_VIOLATION", `Token does not pin '${key}' as the ceiling registered for '${iss}' requires`);
+    }
+  }
+  if (claims.dlg !== undefined && claims.dlg !== ceiling.delegate) {
+    fail("POLICY_VIOLATION", `Delegation to '${claims.dlg}' is outside the ceiling registered for '${iss}'`);
   }
 }

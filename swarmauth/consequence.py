@@ -10,7 +10,7 @@ from typing import Any, Callable, Mapping, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from swarmauth.approvals import ApprovalEvidence
+from swarmauth.approvals import ApprovalEvidence, call_hash
 from swarmauth.envelope import AuthorizationEnvelope
 from swarmauth.exceptions import CapabilityViolationError, ConstraintViolationError, TokenExpiredError, TokenRevokedError
 from swarmauth.identity import ExecutionIdentityEvidence, ExecutionIdentityVerifier, VerifiedExecutionIdentity
@@ -68,7 +68,14 @@ class FinalConsequenceAuthorizer:
         identity_verifier: Optional[ExecutionIdentityVerifier] = None,
         approval_verifier: Optional[Callable[[ApprovalEvidence], bool]] = None,
         consequence_store: Optional[InMemoryConsequenceStore] = None,
+        allow_unbound_approvals: bool = False,
     ) -> None:
+        """``allow_unbound_approvals=True`` accepts version 1.0 approval
+        evidence, which covers a description of the call but not its exact
+        parameters. Leave it off unless you are migrating existing approvals:
+        an unbound approval for one payment can be replayed against a
+        different payee or amount within the same capability and target."""
+        self._allow_unbound_approvals = allow_unbound_approvals
         self._revocations = revocation_store
         self._identity_verifier = identity_verifier
         self._approval_verifier = approval_verifier
@@ -177,6 +184,34 @@ class FinalConsequenceAuthorizer:
                     "approval-bound consequences require max_calls=1",
                     constraint="single_action",
                 )
+            if approval.call_hash is None:
+                if not self._allow_unbound_approvals:
+                    raise ConstraintViolationError(
+                        "approval evidence does not bind the exact call; request it with params",
+                        constraint="approval_call_hash",
+                    )
+            else:
+                try:
+                    final_call = call_hash(
+                        capability=capability, target=target, params=payload, amount_usd=amount
+                    )
+                except ValueError as exc:
+                    raise ConstraintViolationError(
+                        "final call cannot be hashed for approval binding",
+                        constraint="approval_call_hash",
+                    ) from exc
+                if final_call != approval.call_hash:
+                    raise ConstraintViolationError(
+                        "final call differs from the call the human approved",
+                        constraint="approval_call_hash",
+                    )
+                unpinned = sorted(set(payload) - set(envelope.constraints.allowed_params))
+                if unpinned:
+                    raise ConstraintViolationError(
+                        "approval-bound tokens must pin every approved parameter; unpinned: "
+                        + ", ".join(unpinned),
+                        constraint="allowed_params",
+                    )
 
         verified_identity: Optional[VerifiedExecutionIdentity] = None
         if self._identity_verifier is not None:

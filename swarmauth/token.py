@@ -298,6 +298,13 @@ def _verify_core(
 
     if revocation_store is not None and revocation_store.is_revoked(claims.iss, claims.jti):
         raise TokenRevokedError(f"Token '{claims.jti}' has been revoked")
+
+    if key_registry is not None:
+        ceiling = key_registry.ceiling_for(claims.iss)
+        if ceiling is not None:
+            from swarmauth.rar import assert_within_ceiling
+
+            assert_within_ceiling(claims, ceiling)
     return claims
 
 
@@ -417,9 +424,13 @@ class CapabilityToken:
         invalidate a specific token. Use a shared store for multi-process
         verifiers.
 
+        When `key_registry` holds a ceiling for the token's issuer (or, for a
+        delegated token, the parent's or the child's issuer), the token must
+        fit inside it (SPEC.md §14.6).
+
         Raises MalformedTokenError, InvalidSignatureError, UnknownIssuerError,
         TokenExpiredError, TokenNotYetValidError, TokenRevokedError,
-        AudienceMismatchError, or DelegationError.
+        PolicyViolationError, AudienceMismatchError, or DelegationError.
         """
         _preview_header, preview, _preview_input = CapabilityToken.parse(token)
         if preview.prf and key_registry is None:

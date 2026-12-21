@@ -257,6 +257,7 @@ func parse(token string) (*parsed, error) {
 type Registry struct {
 	mu             sync.RWMutex
 	roots, holders map[string][][]byte
+	ceilings       map[string]*RARGrant
 }
 
 func NewRegistry() *Registry {
@@ -288,6 +289,7 @@ func (r *Registry) RevokeIssuer(issuer string) {
 	defer r.mu.Unlock()
 	delete(r.roots, issuer)
 	delete(r.holders, issuer)
+	delete(r.ceilings, issuer)
 }
 func (r *Registry) Revoke(issuer string, key ed25519.PublicKey, holder bool) {
 	r.mu.Lock()
@@ -388,6 +390,13 @@ func verifyCore(p *parsed, options VerifyOptions, holder bool) error {
 		}
 		if revoked {
 			return failure("TOKEN_REVOKED", "Token revoked")
+		}
+	}
+	if options.Registry != nil {
+		if ceiling := options.Registry.Ceiling(p.claims.Iss); ceiling != nil {
+			if err := CheckCeiling(p.claims, ceiling); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
