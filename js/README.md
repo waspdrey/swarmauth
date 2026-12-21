@@ -76,7 +76,7 @@ const receipt = useToken(token, () =>
 - `max_amount_usd` with no `amountArg` (or a missing, negative, non-finite or non-number amount) is rejected.
 - `allowed_params` pins compare as JSON: `true` never matches `1`, and a missing argument never matches `null`.
 
-`UsageTracker` is process-local. To share usage across processes, implement `checkAndRecord(claims, amount)` and `checkAndRecordChain(chain, amount)` over a shared store, each atomic. Pass `revocationStore` to `guard` or `verify` to reject revoked tokens (see below).
+Use one `UsageTracker` for every guard and verifier that can accept the same tokens. Two trackers keep two separate counts, so each would allow the full limit. `UsageTracker` is process-local; to share usage across processes, implement `checkAndRecord(claims, amount)` and `checkAndRecordChain(chain, amount)` over a shared store. Both must be atomic, complete synchronously, and throw to refuse: a tracker that returns a Promise is rejected, because the tool would otherwise run before the reservation settled. Pass `revocationStore` to `guard` or `verify` to reject revoked tokens (see below); its `isRevoked` must also answer synchronously. `leewaySeconds` is an integer from 0 to 2.
 
 Wire-format constraint fields stay snake_case (`max_calls`, `max_amount_usd`, `rate_limit_per_min`, `allowed_params`). Grant fields on `Grant` are camelCase (`maxCalls`, `maxAmountUsd`, `maxTtlSeconds`).
 
@@ -126,7 +126,7 @@ The parent's `max_calls`, `max_amount_usd` and `rate_limit_per_min` are shared b
 ## Revocation
 
 ```js
-import { InMemoryDelegationRevocationStore, attenuate, parse } from "swarmauth";
+import { InMemoryDelegationRevocationStore, parse } from "swarmauth";
 
 const store = new InMemoryDelegationRevocationStore();
 const linked = attenuate({ privateKey: workerKey, parent, iss: "agent:worker", capabilities: ["tool:process_payout"], constraints: { max_calls: 1, max_amount_usd: 50 }, revocationStore: store });

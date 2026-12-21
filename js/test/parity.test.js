@@ -188,11 +188,37 @@ test("KeyRegistry revocation", () => {
   assert.throws(() => verify(oldToken, { registry }), code("UNKNOWN_ISSUER"));
 });
 
-test("leewaySeconds is bounded", () => {
+test("leewaySeconds is bounded to 0..2", () => {
   const publicKey = publicKeyFromSeed(rootSeed);
   const token = issue({ privateKey: rootSeed, iss: ROOT, sub: TOOL, capabilities: [TOOL] });
   assert.throws(() => verify(token, { publicKey, leewaySeconds: -1 }), RangeError);
-  assert.throws(() => verify(token, { publicKey, leewaySeconds: 3600 }), RangeError);
+  assert.throws(() => verify(token, { publicKey, leewaySeconds: 3 }), RangeError);
+  verify(token, { publicKey, leewaySeconds: 0 });
+});
+
+test("a revocation holds through the leeway after exp", () => {
+  const publicKey = publicKeyFromSeed(rootSeed);
+  const token = issue({ privateKey: rootSeed, iss: ROOT, sub: TOOL, capabilities: [TOOL] });
+  const { jti, exp } = parse(token).claims;
+  let clock = exp - 5;
+  const store = new InMemoryRevocationStore({ now: () => clock });
+  store.revoke(jti, { expiresAt: exp });
+  clock = exp + 2.9;
+  assert.equal(store.isRevoked(jti), true);
+  assert.throws(() => verify(token, { publicKey, revocationStore: store, now: exp + 2 }), code("TOKEN_REVOKED"));
+  clock = exp + 3;
+  assert.equal(store.isRevoked(jti), false);
+});
+
+test("asynchronous trackers and revocation stores are refused before the tool runs", () => {
+  const publicKey = publicKeyFromSeed(rootSeed);
+  const token = issue({ privateKey: rootSeed, iss: ROOT, sub: TOOL, capabilities: [TOOL], constraints: { max_calls: 1 } });
+  let ran = false;
+  const pay = guard(() => (ran = true), { capability: TOOL, publicKey, tracker: { checkAndRecord: async () => {} } });
+  assert.throws(() => pay({ token }), code("CONSTRAINT_VIOLATION"));
+  assert.equal(ran, false);
+  const plain = issue({ privateKey: rootSeed, iss: ROOT, sub: TOOL, capabilities: [TOOL] });
+  assert.throws(() => verify(plain, { publicKey, revocationStore: { isRevoked: async () => false } }), TypeError);
 });
 
 test("TokenIssuer enforces its policy", () => {

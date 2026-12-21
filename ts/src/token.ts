@@ -23,6 +23,8 @@ import type { DelegationRevocationStore, RevocationStore } from "./revocation.js
 export const TOKEN_TYPE = "JCT";
 export const ALG = "EdDSA";
 export const MAX_TTL_SECONDS = 30;
+/** Largest clock-skew allowance a verifier may use, matching the Go SDK. */
+export const MAX_LEEWAY_SECONDS = 2;
 
 export interface Constraints {
   maxCalls?: number;
@@ -310,8 +312,9 @@ export interface VerifyOptions {
   issuerPublicKey?: Uint8Array;
   registry?: KeyRegistry;
   audience?: string;
-  /** Clock-skew allowance in seconds, an integer from 0 to MAX_TTL_SECONDS
-   * (default 2, SPEC.md §4 step 8). */
+  /** Clock-skew allowance in seconds, an integer from 0 to MAX_LEEWAY_SECONDS
+   * (default 2, SPEC.md §4 step 8). Revocation stores and usage trackers keep
+   * their records for this long past `exp`, so it cannot be larger. */
   leewaySeconds?: number;
   /** When supplied, a token (or, for a delegated token, its parent) whose
    * `jti` is revoked is rejected with TokenRevokedError (SPEC.md §4 step 9). */
@@ -491,8 +494,8 @@ async function assertNotRevoked(claims: CapabilityClaims, options: VerifyOptions
 
 function resolveLeeway(options: VerifyOptions): number {
   const leeway = options.leewaySeconds ?? 2;
-  if (!Number.isInteger(leeway) || leeway < 0 || leeway > MAX_TTL_SECONDS) {
-    throw new RangeError(`leewaySeconds must be an integer from 0 to ${MAX_TTL_SECONDS}`);
+  if (!Number.isInteger(leeway) || leeway < 0 || leeway > MAX_LEEWAY_SECONDS) {
+    throw new RangeError(`leewaySeconds must be an integer from 0 to ${MAX_LEEWAY_SECONDS}`);
   }
   return leeway;
 }
@@ -545,14 +548,19 @@ export async function verify(token: string, options: VerifyOptions): Promise<Cap
     throw new AudienceMismatchError(`Token audience '${claims.sub}' does not match '${options.audience}'`);
   }
 
+  let parent: CapabilityClaims | undefined;
   if (claims.prf) {
     if (parse(claims.prf).claims.prf) throw new DelegationError("Only one delegation hop is allowed");
-    const parent = await verifyCore(claims.prf, options, false, leewaySeconds, "Parent token");
+    parent = await verifyCore(claims.prf, options, false, leewaySeconds, "Parent token");
     assertAttenuated(parent, claims);
   } else if (claims.dlg) {
     throw new DelegationError("A delegable token cannot be presented as an execution credential; attenuate it first");
   }
 
+  // A revocation store may answer asynchronously; re-check the lifetimes
+  // against a fresh clock so a slow lookup cannot return an expired token.
+  checkLifetime(claims, leewaySeconds, "Token");
+  if (parent) checkLifetime(parent, leewaySeconds, "Parent token");
   return claims;
 }
 

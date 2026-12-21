@@ -85,8 +85,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Pins compare with structural JSON equality in TypeScript and JavaScript.
   JavaScript never matched an object or array pin and TypeScript was
   sensitive to key order; `true` no longer matches `1` in either.
-- `leewaySeconds` must be an integer from 0 to 30 in TypeScript and
-  JavaScript.
+- `leewaySeconds` must be an integer from 0 to 2 in TypeScript and
+  JavaScript, as in Go. Revocations are kept for 3 seconds past `exp` in the
+  Python, TypeScript and JavaScript stores, so a revoked token cannot be
+  accepted again inside that leeway.
+- JavaScript refuses a usage tracker or revocation store that answers with
+  a Promise, so a guarded tool never runs before its reservation settles.
+  TypeScript re-checks token lifetimes after an asynchronous revocation
+  lookup.
 
 ### Fixed
 

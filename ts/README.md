@@ -74,7 +74,7 @@ rejected.
 ```typescript
 import { UsageTracker, verifyAndCheck } from "@swarmauth/core";
 
-const tracker = new UsageTracker(); // share one per verifier process
+const tracker = new UsageTracker(); // one per process, shared by every verifier of these tokens
 
 await verifyAndCheck(token, {
   issuerPublicKey: toolKeys.publicBytes,

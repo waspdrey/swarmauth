@@ -12,8 +12,8 @@
 import { ConstraintViolationError, TokenExpiredError } from "./errors.js";
 import { checkCapability, checkParams, parse, verify, type CapabilityClaims, type VerifyOptions } from "./token.js";
 
-/** Kept past `exp` so a call accepted at the default 2-second leeway boundary
- * still sees the same usage record. */
+/** Kept past `exp` for as long as `verify` can accept the token: the
+ * maximum 2-second leeway plus the partial second integer checks accept. */
 const USAGE_RETENTION_AFTER_EXP_SECONDS = 3;
 
 /** Storage boundary for usage accounting. Methods may return a Promise, so a
@@ -66,8 +66,10 @@ export class UsageTracker implements UsageRecorder {
     const pending: Array<[CapabilityClaims, TokenUsage, number[]]> = [];
     for (const claims of chain) {
       const record = this.usage.get(claims.jti) ?? { calls: 0, spent: 0, timestamps: [], expiresAt: 0 };
-      const recent = record.timestamps.filter((t) => t >= now - 60);
       const { maxCalls, maxAmountUsd, rateLimitPerMin } = claims.constraints;
+      // Timestamps are kept only for a token with a rate limit, so a large
+      // call allowance never costs a scan of its whole history.
+      const recent = rateLimitPerMin === null ? [] : record.timestamps.filter((t) => t >= now - 60);
       if (maxCalls !== null && record.calls + 1 > maxCalls) {
         throw new ConstraintViolationError(`Token ${claims.jti} already used ${record.calls}/${maxCalls} calls`, "max_calls");
       }
@@ -85,7 +87,7 @@ export class UsageTracker implements UsageRecorder {
     for (const [claims, record, recent] of pending) {
       record.calls += 1;
       record.spent += spend;
-      record.timestamps = [...recent, now];
+      if (claims.constraints.rateLimitPerMin !== null) record.timestamps = [...recent, now];
       record.expiresAt = Math.max(record.expiresAt, claims.exp + USAGE_RETENTION_AFTER_EXP_SECONDS);
       this.usage.set(claims.jti, record);
     }

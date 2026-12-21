@@ -166,6 +166,16 @@ export class TokenIssuer {
       ...(request.constraints === undefined ? {} : { constraints: request.constraints }),
       ...(request.ttlSeconds === undefined ? {} : { ttlSeconds: request.ttlSeconds }),
     });
-    return attenuate({ issuerKeyPair: this.keyPair, parent, ...request });
+    // Forward only the declared fields, so a stray `parent` or `issuerKeyPair`
+    // on `request` can never replace the parent the policy just checked.
+    return attenuate({
+      issuerKeyPair: this.keyPair,
+      parent,
+      iss: request.iss,
+      capabilities: request.capabilities,
+      ...(request.constraints === undefined ? {} : { constraints: request.constraints }),
+      ...(request.ttlSeconds === undefined ? {} : { ttlSeconds: request.ttlSeconds }),
+      ...(request.revocationStore === undefined ? {} : { revocationStore: request.revocationStore }),
+    });
   }
 }

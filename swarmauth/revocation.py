@@ -12,6 +12,11 @@ import threading
 import time
 from typing import Protocol
 
+# A revocation is kept past the token's signed expiry for as long as a
+# verifier with the default 2-second leeway can still accept the token, plus
+# the partial second that integer-second lifetime checks accept.
+REVOCATION_RETENTION_SECONDS = 3
+
 
 class RevocationStore(Protocol):
     """Storage boundary for token IDs revoked through their expiry time."""
@@ -43,9 +48,10 @@ class InMemoryRevocationStore:
         now = time.time()
         with self._lock:
             self._purge_expired_unlocked(now)
-            if expires_at <= now:
+            until = expires_at + REVOCATION_RETENTION_SECONDS
+            if until <= now:
                 return
-            self._revoked[jti] = max(expires_at, self._revoked.get(jti, 0))
+            self._revoked[jti] = max(until, self._revoked.get(jti, 0))
 
     def is_revoked(self, jti: str) -> bool:
         now = time.time()
@@ -67,12 +73,17 @@ class InMemoryDelegationRevocationStore(InMemoryRevocationStore):
             self._purge_expired_unlocked(now)
             self._purge_links_unlocked(now)
             self._children.setdefault(parent_jti, {})[child_jti] = child_expires_at
-            if parent_jti in self._revoked and child_expires_at > now:
-                self._revoked[child_jti] = child_expires_at
+            child_until = child_expires_at + REVOCATION_RETENTION_SECONDS
+            if parent_jti in self._revoked and child_until > now:
+                self._revoked[child_jti] = max(child_until, self._revoked.get(child_jti, 0))
 
     def _purge_links_unlocked(self, now: float) -> None:
         for parent, children in list(self._children.items()):
-            live = {child: expiry for child, expiry in children.items() if expiry > now}
+            live = {
+                child: expiry
+                for child, expiry in children.items()
+                if expiry + REVOCATION_RETENTION_SECONDS > now
+            }
             if live:
                 self._children[parent] = live
             else:
@@ -98,6 +109,7 @@ class InMemoryDelegationRevocationStore(InMemoryRevocationStore):
                 if current in seen:
                     continue
                 seen.add(current)
-                if current_expiry > now:
-                    self._revoked[current] = max(current_expiry, self._revoked.get(current, 0))
+                current_until = current_expiry + REVOCATION_RETENTION_SECONDS
+                if current_until > now:
+                    self._revoked[current] = max(current_until, self._revoked.get(current, 0))
                 pending.extend(self._children.get(current, {}).items())

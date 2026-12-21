@@ -21,6 +21,7 @@ import {
   MalformedTokenError,
   PolicyViolationError,
   TokenIssuer,
+  TokenExpiredError,
   TokenRevokedError,
   UnknownIssuerError,
   UsageTracker,
@@ -228,11 +229,12 @@ test("issue validates its input instead of signing nonsense", async () => {
   await assert.rejects(issue({ ...base, iss: "" }), TypeError);
 });
 
-test("leewaySeconds outside 0..30 is refused", async () => {
+test("leewaySeconds outside 0..2 is refused", async () => {
   const keys = await KeyPair.generate();
   const token = await issue({ issuerKeyPair: keys, iss: ROOT, sub: TOOL, capabilities: [TOOL] });
   await assert.rejects(verify(token, { issuerPublicKey: keys.publicBytes, leewaySeconds: -1 }), RangeError);
-  await assert.rejects(verify(token, { issuerPublicKey: keys.publicBytes, leewaySeconds: 3600 }), RangeError);
+  await assert.rejects(verify(token, { issuerPublicKey: keys.publicBytes, leewaySeconds: 3 }), RangeError);
+  await verify(token, { issuerPublicKey: keys.publicBytes, leewaySeconds: 0 });
 });
 
 // --- key registry ------------------------------------------------------------------
@@ -340,4 +342,27 @@ test("verifyAndCheck fails closed when it cannot enforce a limit", async () => {
   const tracker = new UsageTracker();
   await verifyAndCheck(capped, { issuerPublicKey, tracker });
   await assert.rejects(verifyAndCheck(capped, { issuerPublicKey, tracker }), ConstraintViolationError);
+});
+
+test("TokenIssuer.attenuate signs from the parent its policy checked", async () => {
+  const { workerKeys, parent } = await delegation();
+  const other = await delegation();
+  const issuer = new TokenIssuer(workerKeys);
+  const request = { iss: WORKER, capabilities: [TOOL], parent: other.parent } as unknown as Parameters<TokenIssuer["attenuate"]>[1];
+  const child = await issuer.attenuate(parent, request);
+  assert.equal(parse(child).claims.prf, parent);
+});
+
+test("verify re-checks lifetime after a slow revocation lookup", async (t) => {
+  const keys = await KeyPair.generate();
+  t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 * 1000 });
+  const token = await issue({ issuerKeyPair: keys, iss: ROOT, sub: TOOL, capabilities: [TOOL], ttlSeconds: 5 });
+  const slowStore = {
+    revoke() {},
+    isRevoked() {
+      t.mock.timers.setTime((1_000_005 + 3) * 1000); // past exp + leeway by the time it answers
+      return Promise.resolve(false);
+    },
+  };
+  await assert.rejects(verify(token, { issuerPublicKey: keys.publicBytes, revocationStore: slowStore }), TokenExpiredError);
 });

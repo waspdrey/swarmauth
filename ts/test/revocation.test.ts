@@ -71,15 +71,25 @@ test("an unrevoked jti is not revoked", () => {
   assert.equal(new InMemoryRevocationStore().isRevoked("jti-1"), false);
 });
 
-test("revoke holds until the token's expiry, then is forgotten", (t) => {
+test("revoke holds through the verifier's leeway after expiry, then is forgotten", (t) => {
   t.mock.timers.enable({ apis: ["Date"], now: 1_000_000 * 1000 });
   const store = new InMemoryRevocationStore();
   store.revoke("jti-1", { expiresAt: 1_000_030 });
   assert.equal(store.isRevoked("jti-1"), true);
-  t.mock.timers.setTime(1_000_029 * 1000);
+  // verify still accepts the token up to exp + 2s leeway (and within that
+  // second), so the revocation must still hold there.
+  t.mock.timers.setTime(1_000_032 * 1000 + 999);
   assert.equal(store.isRevoked("jti-1"), true);
-  t.mock.timers.setTime(1_000_030 * 1000);
+  t.mock.timers.setTime(1_000_033 * 1000);
   assert.equal(store.isRevoked("jti-1"), false);
+});
+
+test("a revoked token stays rejected inside the leeway after its exp", async (t) => {
+  const { token, publicKey, jti, exp } = await directToken();
+  const store = new InMemoryRevocationStore();
+  store.revoke(jti, { expiresAt: exp });
+  t.mock.timers.enable({ apis: ["Date"], now: (exp + 1) * 1000 });
+  await assert.rejects(verify(token, { issuerPublicKey: publicKey, revocationStore: store }), TokenRevokedError);
 });
 
 test("revoking with an already-passed expiry is a no-op", () => {
@@ -159,7 +169,7 @@ test("each descendant's revocation lasts until its own expiry", (t) => {
   const store = new InMemoryDelegationRevocationStore();
   store.link("parent", "child", { childExpiresAt: 3_000_010 });
   store.revokeTree("parent", { expiresAt: 3_000_030 });
-  t.mock.timers.setTime(3_000_015 * 1000);
+  t.mock.timers.setTime(3_000_015 * 1000); // past the child's exp + retention
   assert.equal(store.isRevoked("child"), false);
   assert.equal(store.isRevoked("parent"), true);
 });

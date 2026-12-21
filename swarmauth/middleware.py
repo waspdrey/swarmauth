@@ -272,7 +272,13 @@ class UsageTracker:
             for claims in chain:
                 usage = self._usage.get(claims.jti) or _TokenUsage()
                 constraints = claims.constraints
-                recent = [t for t in usage.call_timestamps if t >= now - 60]
+                # Timestamps are kept only for a rate-limited token, so a large
+                # call allowance never costs a scan of its whole history.
+                recent = (
+                    [t for t in usage.call_timestamps if t >= now - 60]
+                    if constraints.rate_limit_per_min is not None
+                    else []
+                )
 
                 if constraints.max_calls is not None and usage.call_count + 1 > constraints.max_calls:
                     raise ConstraintViolationError(
@@ -297,7 +303,8 @@ class UsageTracker:
             for claims, usage, recent in pending:
                 usage.call_count += 1
                 usage.spent_amount += amount
-                usage.call_timestamps = [*recent, now]
+                if claims.constraints.rate_limit_per_min is not None:
+                    usage.call_timestamps = [*recent, now]
                 usage.expires_at = max(usage.expires_at, float(claims.exp) + _USAGE_RETENTION_AFTER_EXP_SECONDS)
                 self._usage[claims.jti] = usage
 

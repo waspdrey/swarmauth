@@ -35,6 +35,7 @@ from types import ModuleType
 from typing import TYPE_CHECKING, Any, Sequence
 
 from swarmauth.exceptions import ConstraintViolationError
+from swarmauth.revocation import REVOCATION_RETENTION_SECONDS
 from swarmauth.token import MAX_TTL_SECONDS, CapabilityClaims
 
 if TYPE_CHECKING:
@@ -92,6 +93,11 @@ class RedisUsageTracker:
             raise ConstraintViolationError("Delegation token IDs must be distinct", constraint="max_calls")
         keys = [(claims, self._hash_key(claims.jti), self._zset_key(claims.jti)) for claims in chain]
         watched = [key for _claims, hash_key, zset_key in keys for key in (hash_key, zset_key)]
+        if len(set(watched)) != len(watched):
+            # Distinct jtis can still collide physically (a jti ending in
+            # ":calls" names another token's rate-limit key). A failed command
+            # inside MULTI would leave the other increments applied.
+            raise ConstraintViolationError("Delegation token IDs map to overlapping usage keys", constraint="max_calls")
 
         # The `with` block's __exit__ resets the pipeline (unwatch + discard
         # any queued commands) on any exit path, including an exception, so
@@ -161,8 +167,9 @@ class RedisUsageTracker:
 class RedisRevocationStore:
     """Redis-backed token revocation shared by every verifier process.
 
-    A revoked token ID is stored only through its signed expiry, so the store
-    remains bounded without a background cleanup job.
+    A revoked token ID is stored through its signed expiry plus the verifier
+    leeway (`REVOCATION_RETENTION_SECONDS`), so the store remains bounded
+    without a background cleanup job.
     """
 
     def __init__(self, client: "redis_module.Redis", *, key_prefix: str = "swarmauth:revoked:") -> None:
@@ -172,7 +179,7 @@ class RedisRevocationStore:
         self._key_prefix = key_prefix
 
     def revoke(self, jti: str, *, expires_at: int) -> None:
-        ttl_seconds = math.ceil(expires_at - time.time())
+        ttl_seconds = math.ceil(expires_at + REVOCATION_RETENTION_SECONDS - time.time())
         if ttl_seconds <= 0:
             return
         self._redis.set(self._key(jti), "1", ex=ttl_seconds)

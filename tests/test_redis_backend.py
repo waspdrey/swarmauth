@@ -231,3 +231,12 @@ def test_chain_denial_changes_no_counter(redis_client):
     tracker.check_and_record_chain([parent, second])
     with pytest.raises(ConstraintViolationError):
         tracker.check_and_record_chain([parent, second])
+
+
+def test_chain_with_overlapping_physical_keys_records_nothing(redis_client):
+    tracker = RedisUsageTracker(redis_client)
+    parent, (child,) = _delegated_chain(Constraints(max_calls=2), Constraints(max_calls=1), siblings=1)
+    clashing = child.model_copy(update={"jti": f"{parent.jti}:calls"})
+    with pytest.raises(ConstraintViolationError):
+        tracker.check_and_record_chain([parent, clashing])
+    tracker.check_and_record_chain([parent, child])  # parent allowance untouched by the refusal

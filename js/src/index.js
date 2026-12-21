@@ -6,6 +6,11 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { createPrivateKey, createPublicKey, randomBytes, sign, verify as verifyEd25519 } from "node:crypto";
 
 export const MAX_TTL_SECONDS = 30;
+/** Largest clock-skew allowance a verifier may use. Revocation stores and
+ * usage trackers keep records this long past `exp` (plus the partial second
+ * that integer checks accept), matching the Go SDK. */
+export const MAX_LEEWAY_SECONDS = 2;
+export const REVOCATION_RETENTION_SECONDS = MAX_LEEWAY_SECONDS + 1;
 const TOKEN_TYPE = "JCT";
 const ALG = "EdDSA";
 const PKCS8_PREFIX = Buffer.from("302e020100300506032b657004220420", "hex");
@@ -328,10 +333,32 @@ export function checkLifetime({ iat, exp, leewaySeconds = 2, now }) {
   if (now > exp + leewaySeconds) fail("TOKEN_EXPIRED", `Token expired at ${exp}`);
 }
 
+function isThenable(value) {
+  return value != null && typeof value.then === "function";
+}
+
+/** `verify` is synchronous, so a store must answer synchronously: a Promise
+ * would be truthy (always revoked) or, worse, settle after the tool ran. */
+function syncRevoked(store, jti) {
+  if (!store) return false;
+  const answer = store.isRevoked(jti);
+  if (isThenable(answer)) throw new TypeError("revocationStore.isRevoked must return a boolean synchronously in the JavaScript SDK");
+  return answer === true;
+}
+
+/** Usage must be reserved before the tool runs. A tracker that returns a
+ * Promise could refuse only after `guard` had already called the tool. */
+function syncReserve(result) {
+  if (isThenable(result)) {
+    result.then(undefined, () => {});
+    fail("CONSTRAINT_VIOLATION", "Usage trackers must reserve synchronously and throw on refusal; this one returned a Promise");
+  }
+}
+
 function resolveLeeway(options) {
   const leeway = options.leewaySeconds ?? 2;
-  if (!Number.isInteger(leeway) || leeway < 0 || leeway > MAX_TTL_SECONDS) {
-    throw new RangeError(`leewaySeconds must be an integer from 0 to ${MAX_TTL_SECONDS}`);
+  if (!Number.isInteger(leeway) || leeway < 0 || leeway > MAX_LEEWAY_SECONDS) {
+    throw new RangeError(`leewaySeconds must be an integer from 0 to ${MAX_LEEWAY_SECONDS}`);
   }
   return leeway;
 }
@@ -342,7 +369,7 @@ function verifyCore(token, options, holder) {
   verifyKidAndSignature(header, claims, signingInput, signature, { ...options, holder });
   const now = options.now ?? Math.floor(Date.now() / 1000);
   checkLifetime({ iat: claims.iat, exp: claims.exp, leewaySeconds: resolveLeeway(options), now });
-  if (options.revocationStore?.isRevoked(claims.jti)) fail("TOKEN_REVOKED", `Token '${claims.jti}' has been revoked`);
+  if (syncRevoked(options.revocationStore, claims.jti)) fail("TOKEN_REVOKED", `Token '${claims.jti}' has been revoked`);
   return claims;
 }
 
@@ -418,7 +445,7 @@ export function attenuate({ privateKey, parent, iss, capabilities, constraints, 
   const parentClaims = parse(parent).claims;
   const now = Math.floor(Date.now() / 1000);
   checkLifetime({ iat: parentClaims.iat, exp: parentClaims.exp, leewaySeconds: 0, now });
-  if (revocationStore?.isRevoked(parentClaims.jti)) fail("TOKEN_REVOKED", `Parent token '${parentClaims.jti}' has been revoked`);
+  if (syncRevoked(revocationStore, parentClaims.jti)) fail("TOKEN_REVOKED", `Parent token '${parentClaims.jti}' has been revoked`);
   const child = {
     iss,
     sub: parentClaims.sub,
@@ -596,8 +623,10 @@ export class UsageTracker {
     const pending = [];
     for (const claims of chain) {
       const record = this.usage.get(claims.jti) ?? { calls: 0, spent: 0, timestamps: [], expiresAt: 0 };
-      const recent = record.timestamps.filter((t) => t >= now - 60);
       const c = claims.constraints ?? {};
+      // Timestamps are kept only for a rate-limited token, so a large call
+      // allowance never costs a scan of its whole history.
+      const recent = c.rate_limit_per_min == null ? [] : record.timestamps.filter((t) => t >= now - 60);
       if (c.max_calls != null && record.calls + 1 > c.max_calls) {
         fail("CONSTRAINT_VIOLATION", `Token ${claims.jti} already used ${record.calls}/${c.max_calls} calls`);
       }
@@ -612,7 +641,7 @@ export class UsageTracker {
     for (const [claims, record, recent] of pending) {
       record.calls += 1;
       record.spent += spend;
-      record.timestamps = [...recent, now];
+      if (claims.constraints?.rate_limit_per_min != null) record.timestamps = [...recent, now];
       record.expiresAt = Math.max(record.expiresAt, claims.exp + USAGE_RETENTION_AFTER_EXP_SECONDS);
       this.usage.set(claims.jti, record);
     }
@@ -667,9 +696,9 @@ export function verifyAndCheck(token, options = {}) {
       if (typeof options.tracker.checkAndRecordChain !== "function") {
         fail("CONSTRAINT_VIOLATION", "The parent token has stateful limits; the tracker must support checkAndRecordChain");
       }
-      options.tracker.checkAndRecordChain([parent, claims], amount);
+      syncReserve(options.tracker.checkAndRecordChain([parent, claims], amount));
     } else {
-      options.tracker.checkAndRecord(claims, amount);
+      syncReserve(options.tracker.checkAndRecord(claims, amount));
     }
   }
   return claims;
@@ -720,8 +749,9 @@ export class InMemoryRevocationStore {
   }
 
   markRevoked(jti, expiresAt, now) {
-    if (expiresAt <= now) return;
-    this.revoked.set(jti, Math.max(expiresAt, this.revoked.get(jti) ?? 0));
+    const until = expiresAt + REVOCATION_RETENTION_SECONDS;
+    if (until <= now) return;
+    this.revoked.set(jti, Math.max(until, this.revoked.get(jti) ?? 0));
   }
 
   /** Revoke `jti` until its signed Unix expiry time (seconds). */
@@ -749,7 +779,7 @@ export class InMemoryDelegationRevocationStore extends InMemoryRevocationStore {
   purgeExpired(now) {
     super.purgeExpired(now);
     for (const [parentJti, kids] of this.children) {
-      for (const [childJti, expiresAt] of kids) if (expiresAt <= now) kids.delete(childJti);
+      for (const [childJti, expiresAt] of kids) if (expiresAt + REVOCATION_RETENTION_SECONDS <= now) kids.delete(childJti);
       if (!kids.size) this.children.delete(parentJti);
     }
   }
@@ -757,7 +787,7 @@ export class InMemoryDelegationRevocationStore extends InMemoryRevocationStore {
   link(parentJti, childJti, { childExpiresAt }) {
     const now = this.now();
     this.purgeExpired(now);
-    if (childExpiresAt <= now) return;
+    if (childExpiresAt + REVOCATION_RETENTION_SECONDS <= now) return;
     const kids = this.children.get(parentJti) ?? new Map();
     kids.set(childJti, Math.max(childExpiresAt, kids.get(childJti) ?? 0));
     this.children.set(parentJti, kids);

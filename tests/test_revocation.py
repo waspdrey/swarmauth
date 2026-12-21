@@ -26,10 +26,16 @@ def test_in_memory_store_treats_already_expired_revocation_as_a_no_op():
     assert store.is_revoked("jti-1") is False
 
 
-def test_in_memory_store_forgets_a_revocation_once_its_expiry_passes():
+def test_in_memory_store_forgets_a_revocation_once_its_expiry_and_leeway_pass(monkeypatch):
+    import swarmauth.revocation as revocation_mod
+
+    clock = [1_000_000.0]
+    monkeypatch.setattr(revocation_mod.time, "time", lambda: clock[0])
     store = InMemoryRevocationStore()
-    store.revoke("jti-1", expires_at=int(time.time()) + 1)
-    time.sleep(1.5)
+    store.revoke("jti-1", expires_at=1_000_010)
+    clock[0] = 1_000_012.9  # a verifier with 2s leeway can still accept the token
+    assert store.is_revoked("jti-1") is True
+    clock[0] = 1_000_013.0
     assert store.is_revoked("jti-1") is False
 
 

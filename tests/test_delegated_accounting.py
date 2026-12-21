@@ -173,3 +173,30 @@ def test_padded_segment_is_malformed():
     head, payload, signature = token.split(".")
     with pytest.raises(MalformedTokenError):
         CapabilityToken.verify(f"{head}.{payload}==.{signature}", issuer_public_key=kp.public_bytes)
+
+
+def test_untracked_rate_history_is_not_kept_for_tokens_without_a_rate_limit():
+    kp, token = _single(Constraints(max_calls=5))
+    tracker = UsageTracker()
+    for _ in range(3):
+        verify_and_check(token, issuer_public_key=kp.public_bytes, required_capability=TOOL, tracker=tracker)
+    claims = CapabilityToken.parse(token)[1]
+    assert tracker._usage[claims.jti].call_timestamps == []
+    assert tracker._usage[claims.jti].call_count == 3
+
+
+def test_revocation_holds_inside_the_verifier_leeway(monkeypatch):
+    import swarmauth.revocation as revocation_mod
+    import swarmauth.token as token_mod
+    from swarmauth.exceptions import TokenRevokedError
+    from swarmauth.revocation import InMemoryRevocationStore
+
+    kp, token = _single(Constraints())
+    claims = CapabilityToken.parse(token)[1]
+    store = InMemoryRevocationStore()
+    store.revoke(claims.jti, expires_at=claims.exp)
+    after_exp = claims.exp + 2
+    monkeypatch.setattr(revocation_mod.time, "time", lambda: after_exp)
+    monkeypatch.setattr(token_mod.time, "time", lambda: after_exp)
+    with pytest.raises(TokenRevokedError):
+        CapabilityToken.verify(token, issuer_public_key=kp.public_bytes, revocation_store=store)
