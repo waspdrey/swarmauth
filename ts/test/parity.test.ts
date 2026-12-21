@@ -399,6 +399,26 @@ test("TokenIssuer.attenuate signs the snapshot its policy checked", async (t) =>
   void t;
 });
 
+test("TokenIssuer keeps limits declared as getters on a class instance", async () => {
+  const { workerKeys, parent } = await delegation({ maxCalls: 5 });
+  class Limits {
+    get maxCalls(): number {
+      return 1;
+    }
+  }
+  const limits = new Limits() as unknown as Constraints;
+  const issuer = new TokenIssuer(workerKeys);
+  const child = await issuer.attenuate(parent, { iss: WORKER, capabilities: [TOOL], constraints: limits });
+  assert.equal(parse(child).claims.constraints.maxCalls, 1);
+  const keys = await KeyPair.generate();
+  const root = await new TokenIssuer(keys).issue({ iss: ROOT, sub: TOOL, capabilities: [TOOL], constraints: limits });
+  assert.equal(parse(root).claims.constraints.maxCalls, 1);
+  await assert.rejects(
+    new TokenIssuer(keys).issue({ iss: ROOT, sub: TOOL, capabilities: [TOOL], constraints: { maxCals: 1 } as unknown as Constraints }),
+    TypeError,
+  );
+});
+
 test("attenuate refuses a child that expired while it was being linked", async (t) => {
   const { workerKeys, parent } = await delegation();
   const start = parse(parent).claims.iat;

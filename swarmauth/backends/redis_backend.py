@@ -13,7 +13,13 @@ Requires the optional `redis` extra: `pip install swarmauth[redis]`.
 Design notes
 ------------
 - State is keyed by the token's issuer and `jti` (`swarmauth.middleware.usage_key`),
-  exactly like `UsageTracker`.
+  exactly like `UsageTracker`. Earlier releases keyed it by `jti` alone, and
+  the two formats are not read together. When upgrading, stop every old
+  verifier and wait at least 33 seconds (the 30s lifetime ceiling plus the
+  2s leeway, rounded up) before an upgraded verifier accepts tokens, or
+  upgrade every verifier at once against a fresh `key_prefix`. Otherwise a
+  `max_calls=1` token spent on an old verifier could be accepted once more
+  by an upgraded one until it expires.
 - Redis keys are given a TTL instead of being manually cleaned up: since
   every JCT expires within `swarmauth.token.MAX_TTL_SECONDS` (30s) and a
   verifier must independently reject an expired token anyway, there is never

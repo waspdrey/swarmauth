@@ -566,8 +566,9 @@ def secure_tool_call(
     most frameworks register a tool from an existing callable rather than
     letting you decorate a `def` in place. `amount_kwarg` names the wrapped
     function's parameter to read a spend amount from, for enforcing a
-    token's `max_amount_usd` constraint -- without it, budget constraints
-    are silently never charged for calls made through a framework adapter.
+    token's `max_amount_usd` constraint. A call with a budgeted token and no
+    `amount_kwarg` is rejected with `ConstraintViolationError` before the
+    wrapped function runs, so set `amount_kwarg` for budgeted tokens.
     """
     return guard(
         capability,

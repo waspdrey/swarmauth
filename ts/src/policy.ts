@@ -134,6 +134,21 @@ function grantDenies(grant: Grant, request: IssuanceRequest): string | null {
 /** Signs tokens with one key pair, refusing anything outside `policy` when
  * one is given. Pass a policy in every process that holds a private key;
  * without one, this signs whatever it is asked to sign. */
+/** Copy the declared constraint fields by name, so a getter on a class
+ * instance is read once and kept, and a nested pin can't be changed later.
+ * Unknown own keys are carried over so `normalizeConstraints` still refuses
+ * them rather than having them silently dropped. */
+function snapshotConstraints(constraints: Constraints): Constraints {
+  const copy: Record<string, unknown> = {};
+  for (const name of Object.keys(constraints)) copy[name] = (constraints as Record<string, unknown>)[name];
+  const { maxCalls, maxAmountUsd, rateLimitPerMin, allowedParams } = constraints;
+  if (maxCalls !== undefined) copy.maxCalls = maxCalls;
+  if (maxAmountUsd !== undefined) copy.maxAmountUsd = maxAmountUsd;
+  if (rateLimitPerMin !== undefined) copy.rateLimitPerMin = rateLimitPerMin;
+  if (allowedParams !== undefined) copy.allowedParams = structuredClone(allowedParams);
+  return copy as Constraints;
+}
+
 export class TokenIssuer {
   constructor(
     readonly keyPair: KeyPair,
@@ -145,7 +160,7 @@ export class TokenIssuer {
       iss: request.iss,
       sub: request.sub,
       capabilities: [...request.capabilities],
-      ...(request.constraints === undefined ? {} : { constraints: structuredClone(request.constraints) as Constraints }),
+      ...(request.constraints === undefined ? {} : { constraints: snapshotConstraints(request.constraints) }),
       ...(request.ttlSeconds === undefined ? {} : { ttlSeconds: request.ttlSeconds }),
       ...(request.dlg === undefined ? {} : { dlg: request.dlg }),
     };
@@ -164,7 +179,7 @@ export class TokenIssuer {
     // attenuate awaits cannot get values signed that the policy never saw. A
     // stray `parent` or `issuerKeyPair` on `request` is never forwarded.
     const capabilities = [...request.capabilities];
-    const constraints = request.constraints === undefined ? undefined : (structuredClone(request.constraints) as Constraints);
+    const constraints = request.constraints === undefined ? undefined : snapshotConstraints(request.constraints);
     const ttlSeconds = request.ttlSeconds;
     this.policy?.check({
       iss: request.iss,

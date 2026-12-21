@@ -477,6 +477,11 @@ export function attenuate({ privateKey, parent, iss, capabilities, constraints, 
       throw new TypeError("revocationStore.link must complete synchronously in the JavaScript SDK; the child was not returned");
     }
   }
+  // A slow store hook can run past either lifetime; never hand back a child
+  // that a verifier would already reject.
+  const after = Math.floor(Date.now() / 1000);
+  checkLifetime({ iat: parentClaims.iat, exp: parentClaims.exp, leewaySeconds: 0, now: after });
+  checkLifetime({ iat: child.iat, exp: child.exp, leewaySeconds: 0, now: after });
   return token;
 }
 

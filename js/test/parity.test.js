@@ -223,6 +223,26 @@ test("a revocation holds through the leeway after exp", () => {
   assert.equal(store.isRevoked(jti), false);
 });
 
+test("attenuate refuses a child that expired while a store hook ran", () => {
+  const { parent } = delegation();
+  const realNow = Date.now;
+  const slowStore = {
+    isRevoked: () => false,
+    link(_parentJti, _childJti, { childExpiresAt }) {
+      Date.now = () => (childExpiresAt + 1) * 1000;
+    },
+  };
+  try {
+    assert.throws(
+      () => attenuate({ privateKey: workerSeed, parent, iss: WORKER, capabilities: [TOOL], ttlSeconds: 5, revocationStore: slowStore }),
+      code("TOKEN_EXPIRED"),
+    );
+  } finally {
+    Date.now = realNow;
+  }
+  attenuate({ privateKey: workerSeed, parent, iss: WORKER, capabilities: [TOOL], revocationStore: { isRevoked: () => false, link() {} } });
+});
+
 test("verify rechecks the lifetime after a slow revocation lookup", () => {
   const publicKey = publicKeyFromSeed(rootSeed);
   const token = issue({ privateKey: rootSeed, iss: ROOT, sub: TOOL, capabilities: [TOOL] });
