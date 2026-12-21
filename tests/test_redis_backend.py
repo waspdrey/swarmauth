@@ -182,10 +182,19 @@ def test_revocation_store_skips_writing_an_already_expired_revocation(redis_clie
     assert store.is_revoked("jti-1") is False
 
 
-def test_revocation_store_key_gets_a_ttl_matching_the_signed_expiry(redis_client):
+def test_revocation_store_key_ttl_covers_the_signed_expiry_and_leeway(redis_client):
+    from swarmauth.revocation import REVOCATION_RETENTION_SECONDS
+
     store = RedisRevocationStore(redis_client)
     store.revoke("jti-1", expires_at=int(time.time()) + 60)
-    assert 0 < redis_client.ttl("swarmauth:revoked:jti-1") <= 60
+    # Kept through exp plus the verifier's leeway, then dropped by Redis.
+    assert 60 < redis_client.ttl("swarmauth:revoked:jti-1") <= 60 + REVOCATION_RETENTION_SECONDS
+
+
+def test_revocation_store_keeps_a_just_expired_token_revoked_inside_the_leeway(redis_client):
+    store = RedisRevocationStore(redis_client)
+    store.revoke("jti-1", expires_at=int(time.time()) - 1)
+    assert store.is_revoked("jti-1") is True
 
 
 def test_revocation_store_is_shared_across_independent_clients(redis_client, fake_server):
