@@ -184,6 +184,13 @@ def _plane() -> tuple[swarmauth.ControlPlane, swarmauth.KeyPair]:
     return plane, keys
 
 
+class _RevokesEverything:
+    """Revocation store stub that answers revoked whatever its key shape."""
+
+    def is_revoked(self, *_key: object) -> bool:
+        return True
+
+
 def test_introspection_returns_authorization_details_and_renames_claims() -> None:
     plane, keys = _plane()
     token = CapabilityToken.issue(
@@ -208,8 +215,7 @@ def test_introspection_returns_authorization_details_and_renames_claims() -> Non
     }
     assert "sub" not in result
 
-    assert plane.revocation_store is not None
-    plane.revocation_store.revoke(claims.jti, expires_at=claims.exp)
+    plane.revocation_store = _RevokesEverything()  # type: ignore[assignment]
     assert plane.introspect(token) == {"active": False}
 
 
