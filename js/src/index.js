@@ -433,10 +433,19 @@ export function verify(token, options = {}) {
     if (parentPreview.prf) fail("DELEGATION_VIOLATION", "Only one delegation hop is allowed");
     const parent = verifyCore(claims.prf, options, false);
     assertAttenuated(parent, claims);
+    recheckLifetime(parent, options);
   } else if (claims.dlg) {
     fail("DELEGATION_VIOLATION", "A delegable token cannot be presented to a tool; attenuate it first");
   }
+  // A store purges on its own clock after our lifetime sample, so a token
+  // that crossed exp + leeway during the lookup could read as unrevoked.
+  recheckLifetime(claims, options);
   return claims;
+}
+
+function recheckLifetime(claims, options) {
+  const now = options.now ?? Math.floor(Date.now() / 1000);
+  checkLifetime({ iat: claims.iat, exp: claims.exp, leewaySeconds: resolveLeeway(options), now });
 }
 
 /** Mint one narrower child of `parent` (SPEC.md section 12). With a

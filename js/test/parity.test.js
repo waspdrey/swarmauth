@@ -210,6 +210,25 @@ test("a revocation holds through the leeway after exp", () => {
   assert.equal(store.isRevoked(jti), false);
 });
 
+test("verify rechecks the lifetime after a slow revocation lookup", () => {
+  const publicKey = publicKeyFromSeed(rootSeed);
+  const token = issue({ privateKey: rootSeed, iss: ROOT, sub: TOOL, capabilities: [TOOL] });
+  const { exp } = parse(token).claims;
+  const realNow = Date.now;
+  const slowStore = {
+    isRevoked() {
+      Date.now = () => (exp + 3) * 1000;
+      return false;
+    },
+  };
+  try {
+    assert.throws(() => verify(token, { publicKey, revocationStore: slowStore }), code("TOKEN_EXPIRED"));
+  } finally {
+    Date.now = realNow;
+  }
+  verify(token, { publicKey, revocationStore: { isRevoked: () => false } });
+});
+
 test("asynchronous trackers and revocation stores are refused before the tool runs", () => {
   const publicKey = publicKeyFromSeed(rootSeed);
   const token = issue({ privateKey: rootSeed, iss: ROOT, sub: TOOL, capabilities: [TOOL], constraints: { max_calls: 1 } });
