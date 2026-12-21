@@ -141,16 +141,16 @@ export class TokenIssuer {
   ) {}
 
   async issue(request: IssuanceRequest): Promise<string> {
-    this.policy?.check(request);
-    return issue({
-      issuerKeyPair: this.keyPair,
+    const snapshot: IssuanceRequest = {
       iss: request.iss,
       sub: request.sub,
       capabilities: [...request.capabilities],
-      ...(request.constraints === undefined ? {} : { constraints: request.constraints }),
+      ...(request.constraints === undefined ? {} : { constraints: structuredClone(request.constraints) as Constraints }),
       ...(request.ttlSeconds === undefined ? {} : { ttlSeconds: request.ttlSeconds }),
       ...(request.dlg === undefined ? {} : { dlg: request.dlg }),
-    });
+    };
+    this.policy?.check(snapshot);
+    return issue({ issuerKeyPair: this.keyPair, ...snapshot, capabilities: [...snapshot.capabilities] });
   }
 
   /** Mint one narrower child of `parent` with this issuer's key. */
@@ -159,22 +159,27 @@ export class TokenIssuer {
     request: { iss: string; capabilities: string[]; constraints?: Constraints; ttlSeconds?: number; revocationStore?: RevocationStore | DelegationRevocationStore },
   ): Promise<string> {
     const parentClaims = parse(parent).claims;
+    // Snapshot the declared fields first: the policy checks, and attenuate
+    // signs, these copies, so a caller mutating its own request object while
+    // attenuate awaits cannot get values signed that the policy never saw. A
+    // stray `parent` or `issuerKeyPair` on `request` is never forwarded.
+    const capabilities = [...request.capabilities];
+    const constraints = request.constraints === undefined ? undefined : (structuredClone(request.constraints) as Constraints);
+    const ttlSeconds = request.ttlSeconds;
     this.policy?.check({
       iss: request.iss,
       sub: parentClaims.sub,
-      capabilities: request.capabilities,
-      ...(request.constraints === undefined ? {} : { constraints: request.constraints }),
-      ...(request.ttlSeconds === undefined ? {} : { ttlSeconds: request.ttlSeconds }),
+      capabilities,
+      ...(constraints === undefined ? {} : { constraints }),
+      ...(ttlSeconds === undefined ? {} : { ttlSeconds }),
     });
-    // Forward only the declared fields, so a stray `parent` or `issuerKeyPair`
-    // on `request` can never replace the parent the policy just checked.
     return attenuate({
       issuerKeyPair: this.keyPair,
       parent,
       iss: request.iss,
-      capabilities: request.capabilities,
-      ...(request.constraints === undefined ? {} : { constraints: request.constraints }),
-      ...(request.ttlSeconds === undefined ? {} : { ttlSeconds: request.ttlSeconds }),
+      capabilities,
+      ...(constraints === undefined ? {} : { constraints }),
+      ...(ttlSeconds === undefined ? {} : { ttlSeconds }),
       ...(request.revocationStore === undefined ? {} : { revocationStore: request.revocationStore }),
     });
   }

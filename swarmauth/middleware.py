@@ -395,7 +395,16 @@ def verify_and_check(
         if tracker is not None:
             if parent is not None and parent_stateful:
                 record_chain = getattr(tracker, "check_and_record_chain", None)
-                if not callable(record_chain):
+                tracker_type = type(tracker)
+                inherits_local_chain = (
+                    isinstance(tracker, UsageTracker)
+                    and tracker_type.check_and_record is not UsageTracker.check_and_record
+                    and tracker_type.check_and_record_chain is UsageTracker.check_and_record_chain
+                )
+                # A subclass that moves check_and_record to shared storage but
+                # inherits the base chain method would record delegated calls
+                # in this process's memory only: refuse it rather than guess.
+                if not callable(record_chain) or inherits_local_chain:
                     raise ConstraintViolationError(
                         "The parent token has stateful limits; the tracker must support check_and_record_chain",
                         constraint=parent_stateful[0],

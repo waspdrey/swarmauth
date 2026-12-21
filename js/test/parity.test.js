@@ -229,3 +229,21 @@ test("TokenIssuer enforces its policy", () => {
   assert.throws(() => issuer.issue({ iss: ROOT, sub: TOOL, capabilities: [TOOL], constraints: { allowed_params: { flag: true } } }), code("POLICY_VIOLATION"));
   assert.throws(() => new Grant({ iss: ROOT, sub: TOOL, capabilities: [TOOL], maxCalls: 0 }), RangeError);
 });
+
+test("a rejecting async revocation store or link is refused without an unhandled rejection", async () => {
+  const publicKey = publicKeyFromSeed(rootSeed);
+  const token = issue({ privateKey: rootSeed, iss: ROOT, sub: TOOL, capabilities: [TOOL] });
+  const unhandled = [];
+  const onUnhandled = (reason) => unhandled.push(reason);
+  process.on("unhandledRejection", onUnhandled);
+  try {
+    assert.throws(() => verify(token, { publicKey, revocationStore: { isRevoked: () => Promise.reject(new Error("down")) } }), TypeError);
+    const { parent } = delegation();
+    const asyncLink = { isRevoked: () => false, link: () => Promise.reject(new Error("down")) };
+    assert.throws(() => attenuate({ privateKey: workerSeed, parent, iss: WORKER, capabilities: [TOOL], revocationStore: asyncLink }), TypeError);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  } finally {
+    process.off("unhandledRejection", onUnhandled);
+  }
+  assert.deepEqual(unhandled, []);
+});

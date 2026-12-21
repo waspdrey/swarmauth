@@ -200,3 +200,15 @@ def test_revocation_holds_inside_the_verifier_leeway(monkeypatch):
     monkeypatch.setattr(token_mod.time, "time", lambda: after_exp)
     with pytest.raises(TokenRevokedError):
         CapabilityToken.verify(token, issuer_public_key=kp.public_bytes, revocation_store=store)
+
+
+def test_a_subclass_that_only_overrides_check_and_record_is_refused_for_parent_limits():
+    class SharedOnlyForSingleTokens(UsageTracker):
+        def check_and_record(self, claims, *, amount=0.0):  # pretend this one is shared storage
+            super().check_and_record(claims, amount=amount)
+
+    registry, child = _delegation(Constraints(max_calls=1))
+    with pytest.raises(ConstraintViolationError):
+        verify_and_check(
+            child(Constraints(max_calls=1)), key_registry=registry, audience=TOOL, tracker=SharedOnlyForSingleTokens()
+        )

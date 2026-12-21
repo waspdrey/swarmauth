@@ -342,7 +342,10 @@ function isThenable(value) {
 function syncRevoked(store, jti) {
   if (!store) return false;
   const answer = store.isRevoked(jti);
-  if (isThenable(answer)) throw new TypeError("revocationStore.isRevoked must return a boolean synchronously in the JavaScript SDK");
+  if (isThenable(answer)) {
+    answer.then(undefined, () => {});
+    throw new TypeError("revocationStore.isRevoked must return a boolean synchronously in the JavaScript SDK");
+  }
   return answer === true;
 }
 
@@ -459,7 +462,11 @@ export function attenuate({ privateKey, parent, iss, capabilities, constraints, 
   assertAttenuated(parentClaims, child);
   const token = signToken(Buffer.from(privateKey), child);
   if (typeof revocationStore?.link === "function") {
-    revocationStore.link(parentClaims.jti, child.jti, { childExpiresAt: child.exp });
+    const linked = revocationStore.link(parentClaims.jti, child.jti, { childExpiresAt: child.exp });
+    if (isThenable(linked)) {
+      linked.then(undefined, () => {});
+      throw new TypeError("revocationStore.link must complete synchronously in the JavaScript SDK; the child was not returned");
+    }
   }
   return token;
 }

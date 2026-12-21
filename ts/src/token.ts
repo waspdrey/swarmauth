@@ -492,7 +492,8 @@ async function assertNotRevoked(claims: CapabilityClaims, options: VerifyOptions
   }
 }
 
-function resolveLeeway(options: VerifyOptions): number {
+/** @internal Resolve and bound `leewaySeconds` the way `verify` does. */
+export function resolveLeeway(options: VerifyOptions): number {
   const leeway = options.leewaySeconds ?? 2;
   if (!Number.isInteger(leeway) || leeway < 0 || leeway > MAX_LEEWAY_SECONDS) {
     throw new RangeError(`leewaySeconds must be an integer from 0 to ${MAX_LEEWAY_SECONDS}`);
@@ -500,7 +501,8 @@ function resolveLeeway(options: VerifyOptions): number {
   return leeway;
 }
 
-function checkLifetime(claims: CapabilityClaims, leewaySeconds: number, label = "Token"): void {
+/** @internal TTL ceiling and current-time window for one token. */
+export function checkLifetime(claims: CapabilityClaims, leewaySeconds: number, label = "Token"): void {
   if (claims.exp - claims.iat > MAX_TTL_SECONDS) {
     throw new TokenExpiredError(`${label} TTL ${claims.exp - claims.iat}s exceeds max ${MAX_TTL_SECONDS}s`);
   }
@@ -610,6 +612,10 @@ export async function attenuate(options: AttenuateOptions): Promise<string> {
   if (store && typeof store.link === "function") {
     await store.link(parentClaims.jti, child.jti, { childExpiresAt: child.exp });
   }
+  // Signing and linking may await; refuse to hand back a child that a
+  // verifier would already reject.
+  checkLifetime(parentClaims, 0, "Parent token");
+  checkLifetime(child, 0, "Child token");
   return token;
 }
 

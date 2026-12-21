@@ -10,7 +10,7 @@
  * limit cannot be enforced.
  */
 import { ConstraintViolationError, TokenExpiredError } from "./errors.js";
-import { checkCapability, checkParams, parse, verify, type CapabilityClaims, type VerifyOptions } from "./token.js";
+import { checkCapability, checkLifetime, checkParams, parse, resolveLeeway, verify, type CapabilityClaims, type VerifyOptions } from "./token.js";
 
 /** Kept past `exp` for as long as `verify` can accept the token: the
  * maximum 2-second leeway plus the partial second integer checks accept. */
@@ -161,6 +161,11 @@ export async function verifyAndCheck(token: string, options: VerifyAndCheckOptio
     } else {
       await tracker.checkAndRecord(claims, amount);
     }
+    // A shared tracker may answer asynchronously: re-check that the token
+    // (and its parent) are still current with the same leeway as verify.
+    const leewaySeconds = resolveLeeway(options);
+    checkLifetime(claims, leewaySeconds, "Token");
+    if (parent) checkLifetime(parent, leewaySeconds, "Parent token");
   }
   return claims;
 }

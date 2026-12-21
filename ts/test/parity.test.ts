@@ -366,3 +366,51 @@ test("verify re-checks lifetime after a slow revocation lookup", async (t) => {
   };
   await assert.rejects(verify(token, { issuerPublicKey: keys.publicBytes, revocationStore: slowStore }), TokenExpiredError);
 });
+
+test("TokenIssuer.attenuate signs the snapshot its policy checked", async (t) => {
+  const { workerKeys, parent } = await delegation({ maxCalls: 5 });
+  const policy = new IssuerPolicy([new Grant({ iss: WORKER, sub: TOOL, capabilities: [TOOL], maxCalls: 1 })]);
+  const issuer = new TokenIssuer(workerKeys, policy);
+  const request = { iss: WORKER, capabilities: [TOOL], constraints: { maxCalls: 1 } as Constraints, revocationStore: {
+    revoke() {},
+    isRevoked() {
+      request.constraints.maxCalls = 5; // mutate while attenuate awaits
+      return Promise.resolve(false);
+    },
+  } };
+  const child = await issuer.attenuate(parent, request);
+  assert.equal(parse(child).claims.constraints.maxCalls, 1);
+  void t;
+});
+
+test("attenuate refuses a child that expired while it was being linked", async (t) => {
+  const { workerKeys, parent } = await delegation();
+  const start = parse(parent).claims.iat;
+  t.mock.timers.enable({ apis: ["Date"], now: start * 1000 });
+  const slowStore = {
+    revoke() {},
+    isRevoked: () => false,
+    revokeTree() {},
+    link() {
+      t.mock.timers.setTime((start + 6) * 1000);
+      return Promise.resolve();
+    },
+  };
+  await assert.rejects(
+    attenuate({ issuerKeyPair: workerKeys, parent, iss: WORKER, capabilities: [TOOL], ttlSeconds: 5, revocationStore: slowStore }),
+    TokenExpiredError,
+  );
+});
+
+test("verifyAndCheck re-checks lifetime after a slow tracker", async (t) => {
+  const keys = await KeyPair.generate();
+  t.mock.timers.enable({ apis: ["Date"], now: 2_000_000 * 1000 });
+  const token = await issue({ issuerKeyPair: keys, iss: ROOT, sub: TOOL, capabilities: [TOOL], ttlSeconds: 5, constraints: { maxCalls: 1 } });
+  const slowTracker: UsageRecorder = {
+    checkAndRecord() {
+      t.mock.timers.setTime((2_000_005 + 3) * 1000);
+      return Promise.resolve();
+    },
+  };
+  await assert.rejects(verifyAndCheck(token, { issuerPublicKey: keys.publicBytes, tracker: slowTracker }), TokenExpiredError);
+});
