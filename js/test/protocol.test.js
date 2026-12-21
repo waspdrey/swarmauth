@@ -8,6 +8,7 @@ import {
   Grant,
   IssuerPolicy,
   KeyRegistry,
+  UsageTracker,
   attenuate,
   canonicalJson,
   checkLifetime,
@@ -36,11 +37,20 @@ test("canonical claims match signing_input where JSON keeps the Python number te
     "ttl_exceeds_max",
     "tampered_signature",
     "kid_does_not_match_signing_key",
+    "non_ascii_text_and_boolean_pin",
   ]);
   for (const vector of vectors.vectors) {
     if (!names.has(vector.name)) continue;
     const built = `${Buffer.from(canonicalJson(vector.header)).toString("base64url")}.${Buffer.from(canonicalJson(vector.claims)).toString("base64url")}`;
     assert.equal(built, vector.signing_input, vector.name);
+  }
+});
+
+test("issue reproduces root vectors byte for byte, including whole-number amounts", () => {
+  for (const name of ["minimal_valid", "full_constraints_and_wildcard", "whole_number_amount_signs_as_float", "non_ascii_text_and_boolean_pin"]) {
+    const vector = vectors.vectors.find((item) => item.name === name);
+    const { iss, sub, capabilities, constraints, iat, exp, jti } = vector.claims;
+    assert.equal(issue({ privateKey: seed, iss, sub, capabilities, constraints, iat, exp, jti }), vector.token, name);
   }
 });
 
@@ -154,7 +164,7 @@ test("policy, runtime token, and one-hop attenuation", () => {
   const tool = guard((args) => calls.push(args.amount), {
     capability: "tool:pay",
     registry,
-    tracker: { checkAndRecord() {} },
+    tracker: new UsageTracker(),
   });
   useToken(child, () => tool({ amount: 1 }));
   assert.deepEqual(calls, [1]);

@@ -20,6 +20,19 @@ export interface RevocationStore {
   isRevoked(jti: string): boolean | Promise<boolean>;
 }
 
+/** A `RevocationStore` that also records delegation ancestry, so revoking a
+ * parent can revoke every child linked to it (SPEC.md §9). `attenuate` links
+ * each child it mints when given such a store. */
+export interface DelegationRevocationStore extends RevocationStore {
+  link(parentJti: string, childJti: string, options: { childExpiresAt: number }): void | Promise<void>;
+  revokeTree(jti: string, options: { expiresAt: number }): void | Promise<void>;
+}
+
+/** A revocation is kept past the token's `exp` for as long as `verify` can
+ * still accept the token: the maximum 2-second leeway plus the partial
+ * second that integer-second lifetime checks accept. */
+export const REVOCATION_RETENTION_SECONDS = 3;
+
 function nowSeconds(): number {
   return Date.now() / 1000;
 }
@@ -39,8 +52,9 @@ export class InMemoryRevocationStore implements RevocationStore {
   }
 
   protected markRevoked(jti: string, expiresAt: number, now: number): void {
-    if (expiresAt <= now) return;
-    this.revoked.set(jti, Math.max(expiresAt, this.revoked.get(jti) ?? 0));
+    const until = expiresAt + REVOCATION_RETENTION_SECONDS;
+    if (until <= now) return;
+    this.revoked.set(jti, Math.max(until, this.revoked.get(jti) ?? 0));
   }
 
   revoke(jti: string, options: { expiresAt: number }): void {
@@ -62,14 +76,14 @@ export class InMemoryRevocationStore implements RevocationStore {
  * Register each parent/child pair with `link` when the child is minted or
  * first seen, then call `revokeTree` to revoke a token and everything
  * derived from it, at any depth. `revoke` still revokes only the one `jti`. */
-export class InMemoryDelegationRevocationStore extends InMemoryRevocationStore {
+export class InMemoryDelegationRevocationStore extends InMemoryRevocationStore implements DelegationRevocationStore {
   private readonly children = new Map<string, Map<string, number>>();
 
   protected override purgeExpired(now: number): void {
     super.purgeExpired(now);
     for (const [parentJti, kids] of this.children) {
       for (const [childJti, expiresAt] of kids) {
-        if (expiresAt <= now) kids.delete(childJti);
+        if (expiresAt + REVOCATION_RETENTION_SECONDS <= now) kids.delete(childJti);
       }
       if (kids.size === 0) this.children.delete(parentJti);
     }
@@ -81,7 +95,7 @@ export class InMemoryDelegationRevocationStore extends InMemoryRevocationStore {
   link(parentJti: string, childJti: string, options: { childExpiresAt: number }): void {
     const now = nowSeconds();
     this.purgeExpired(now);
-    if (options.childExpiresAt <= now) return;
+    if (options.childExpiresAt + REVOCATION_RETENTION_SECONDS <= now) return;
     let kids = this.children.get(parentJti);
     if (!kids) {
       kids = new Map();

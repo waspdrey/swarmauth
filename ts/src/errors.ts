@@ -66,3 +66,9 @@ export class ConstraintViolationError extends SwarmAuthError {
 export class DelegationError extends SwarmAuthError {
   readonly code = "DELEGATION_VIOLATION";
 }
+
+/** Raised at issuance, never at verification: the requested token is outside
+ * every grant the issuer's `IssuerPolicy` was configured with (SPEC.md §7). */
+export class PolicyViolationError extends SwarmAuthError {
+  readonly code = "POLICY_VIOLATION";
+}

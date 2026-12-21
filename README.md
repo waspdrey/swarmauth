@@ -354,6 +354,7 @@ tracker = RedisUsageTracker(redis_client)
     "tool:refund",
     key_registry=registry,
     tracker=tracker,
+    amount_kwarg="amount_usd",  # required whenever a token sets max_amount_usd
 )
 def issue_refund(invoice_id: str, amount_usd: float):
     ...
@@ -361,6 +362,11 @@ def issue_refund(invoice_id: str, amount_usd: float):
 
 `KeyRegistry` handles many issuers and rotation. Redis backends share usage
 limits and revocations across verifier processes. Both are opt-in extras.
+For a delegated token, the parent's limits are shared by all of its
+children: when the parent declares a call, budget or rate limit, each call
+is charged to the parent and the child together. Usage records are keyed by
+issuer and `jti`, so a delegate cannot reuse another grant's token ID to
+spend that grant's allowance.
 
 ## Install the SDKs
 

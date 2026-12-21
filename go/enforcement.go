@@ -29,6 +29,15 @@ type MemoryUsageTracker struct {
 	entries map[string]usage
 }
 
+// UsageKey is the key a usage record is filed under: the token's issuer and
+// jti. A delegate chooses its child's jti, so a record keyed by jti alone
+// would let it copy another grant's parent jti and spend that allowance.
+// The issuer is authenticated by the signature, and it is length-prefixed so
+// no two (iss, jti) pairs share a key.
+func UsageKey(claims *Claims) string {
+	return strconv.Itoa(len(claims.Iss)) + ":" + claims.Iss + ":" + claims.JTI
+}
+
 func NewMemoryUsageTracker() *MemoryUsageTracker {
 	return &MemoryUsageTracker{entries: make(map[string]usage)}
 }
@@ -46,13 +55,14 @@ func (tracker *MemoryUsageTracker) Reserve(chain []*Claims, amount *big.Rat) err
 		}
 	}
 	for _, claims := range chain {
-		if _, present := pending[claims.JTI]; present {
+		key := UsageKey(claims)
+		if _, present := pending[key]; present {
 			return failure("CONSTRAINT_VIOLATION", "Duplicate token ids")
 		}
 		if now.Unix() >= claims.Exp+3 {
 			return failure("TOKEN_EXPIRED", "Token expired before reservation")
 		}
-		current := tracker.entries[claims.JTI]
+		current := tracker.entries[key]
 		spent := new(big.Rat)
 		if current.amount != nil {
 			spent.Set(current.amount)
@@ -68,7 +78,7 @@ func (tracker *MemoryUsageTracker) Reserve(chain []*Claims, amount *big.Rat) err
 		if limits.MaxCalls != nil && current.calls+1 > *limits.MaxCalls || limits.MaxAmountUSD != nil && spent.Cmp(limits.MaxAmountUSD) > 0 || limits.RateLimitPerMin != nil && int64(len(recent))+1 > *limits.RateLimitPerMin {
 			return failure("CONSTRAINT_VIOLATION", "Token allowance exhausted")
 		}
-		pending[claims.JTI] = usage{current.calls + 1, spent, append(recent, now), claims.Exp + 3}
+		pending[key] = usage{current.calls + 1, spent, append(recent, now), claims.Exp + 3}
 	}
 	if len(pending) == 0 {
 		return errors.New("Empty authorization chain")

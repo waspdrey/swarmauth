@@ -56,7 +56,7 @@ SwarmAuth's design response:
 |---|---|
 | Compromised agent forges unlimited authority | Tokens carry an explicit `capabilities` allowlist; anything not listed is denied by default. |
 | Leaked token used after the fact | `exp` is capped at 30 seconds from issuance; leaked tokens self-invalidate quickly. |
-| Leaked token replayed rapidly within its lifetime | `constraints.max_calls`, `constraints.rate_limit_per_min`, and `jti`-keyed usage tracking bound repeat use. |
+| Leaked token replayed rapidly within its lifetime | `constraints.max_calls`, `constraints.rate_limit_per_min`, and usage tracking keyed by issuer and `jti` bound repeat use. |
 | Confused deputy (token used against the wrong target) | `sub` binds the token to a specific audience; verifiers must check `sub == audience`. |
 | Runaway financial/resource impact despite a valid capability | `constraints.max_amount_usd` and `constraints.allowed_params` bound *what* an authorized call can do, not just *that* it's authorized. |
 | Forged tokens | Ed25519 signatures over a canonical encoding of the claims; verifiers only trust known, pre-registered public keys. |
@@ -120,7 +120,7 @@ base64url(header) . base64url(payload) . base64url(signature)
 All fields are optional; an absent field means "no limit on that axis." All
 present fields are enforced at the execution boundary, not just at
 verification time — enforcement requires a stateful usage tracker keyed by
-`jti` (see the reference SDK's `UsageTracker`), since fields like
+issuer and `jti` (see the reference SDK's `UsageTracker`), since fields like
 `max_calls` and `rate_limit_per_min` are meaningless against a single
 verification in isolation.
 
@@ -131,7 +131,11 @@ ASCII bytes. Header and payload JSON are produced with:
 
 - keys sorted lexicographically,
 - no insignificant whitespace (`separators=(",", ":")`),
-- `ensure_ascii=True` (non-ASCII escaped, avoiding encoding ambiguity).
+- `ensure_ascii=True` (every UTF-16 code unit outside printable ASCII is
+  escaped as `\uXXXX`, so a non-BMP character becomes two surrogate
+  escapes).
+- `max_amount_usd`, when present, is a float written in Python `repr` form
+  (`1000.0`, not `1000`).
 - `dlg` and `prf`, when absent, are omitted. They are not encoded as JSON `null`.
 
 Any conforming implementation MUST reproduce byte-identical JSON for the
@@ -173,8 +177,13 @@ Given a token string `T` and an expected audience `A`, a verifier MUST:
     `claims.constraints.allowed_params`; reject on mismatch.
 14. If `max_calls`, `max_amount_usd`, or `rate_limit_per_min` is present
     and the verifier has no usage tracker, reject. Otherwise atomically
-    check and update a `jti`-keyed usage record against those limits;
-    reject if the attempted action would violate any of them.
+    check and update a usage record keyed by `iss` and `jti` against those limits;
+    reject if the attempted action would violate any of them. For a
+    delegated token, the parent's limits apply too: check and update the
+    parent's and the child's records in one atomic step (§12, rule 7). If
+    `max_amount_usd` is present on the token or its parent and the call
+    reports no amount, reject; if `allowed_params` is non-empty and the
+    call's parameters were not supplied, reject.
 
 Steps 1–11 are pure functions of the token (plus, for step 9, the
 revocation store's current state, and for step 10, the parent token) and
@@ -387,7 +396,7 @@ same issuer.
 ## 10. Distributed Usage Tracking
 
 Constraint enforcement for `max_calls`, `max_amount_usd`, and
-`rate_limit_per_min` (§3.3) requires state keyed by `jti` — meaningless
+`rate_limit_per_min` (§3.3) requires state keyed by issuer and `jti` — meaningless
 against a single verification in isolation. The reference SDK ships two
 interchangeable trackers behind the same `check_and_record(claims, *,
 amount=0.0)` shape:
@@ -398,7 +407,7 @@ amount=0.0)` shape:
   constraint logic enforced atomically across multiple verifier processes
   or machines sharing one Redis instance, using optimistic-locking
   WATCH/MULTI/EXEC (not a Lua script, so its behavior is auditable in plain
-  Python). State is keyed by `jti` under a TTL equal to the token's own
+  Python). State is keyed by issuer and `jti` under a TTL equal to the token's own
   maximum lifetime plus a small buffer — since a JCT can never legitimately
   be presented again after its own `exp`, there is never a reason to query
   its usage after that window, so Redis expiring the key is both correct
@@ -406,10 +415,22 @@ amount=0.0)` shape:
   (`pip install swarmauth[redis]`); it is never imported by
   `swarmauth.middleware` unless a caller explicitly imports it.
 
+Both also provide `check_and_record_chain(chain, *, amount=0.0)`, which
+reserves one call against every token of a verified delegation chain
+atomically (§12 rule 7). A backend used with delegated tokens whose parent
+carries limits must provide it.
+
 Any backend satisfying the same `check_and_record` shape may be substituted;
 the protocol does not mandate Redis specifically, only that constraint
 enforcement be atomic wherever more than one process can verify tokens
-against the same `jti`.
+against the same token.
+
+A reservation is made before the tool runs and is never refunded. If a
+shared backend commits a reservation but the verifier loses the reply, the
+verifier cannot tell that apart from a reservation that never happened, so
+it fails closed: the call is refused and the allowance stays spent. A retry
+needs a fresh token. Refunding on an unknown outcome would reopen the
+over-spend this section exists to prevent.
 
 ## 11. Security Considerations
 
@@ -494,8 +515,19 @@ signed by the holder key of `iss`. Verifiers MUST:
    parent `allowed_params` pin must appear unchanged on the child. The
    child may add pins.
 
+7. Charge every use of a child to the parent's usage record as well as the
+   child's (§4 step 14). The parent's `max_calls`, `max_amount_usd`, and
+   `rate_limit_per_min` are a ceiling across all of its children combined;
+   otherwise a delegate could mint N children and spend N times the
+   parent's allowance. The two records are checked together and updated
+   only if both allow the call. Usage records are keyed by the token's
+   `iss` and `jti` together: a delegate chooses its child's `jti`, so a
+   record keyed by `jti` alone would let it copy another grant's parent
+   `jti` and spend that parent's allowance.
+
 The reference SDK exposes this as `CapabilityToken.attenuate` /
-`TokenIssuer.attenuate`, and as `KeyRegistry.register_holder`.
+`TokenIssuer.attenuate`, and as `KeyRegistry.register_holder`, and enforces
+rule 7 with `UsageTracker.check_and_record_chain`.
 
 ## 13. Versioning
 
