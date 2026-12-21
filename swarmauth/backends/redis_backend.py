@@ -15,8 +15,8 @@ Design notes
 - State is keyed by the token's issuer and `jti` (`swarmauth.middleware.usage_key`),
   exactly like `UsageTracker`. Earlier releases keyed it by `jti` alone, and
   the two formats are not read together. When upgrading, stop every old
-  verifier and wait at least 33 seconds (the 30s lifetime ceiling plus the
-  2s leeway, rounded up) before an upgraded verifier accepts tokens; a new
+  verifier and wait at least 35 seconds (the 30s lifetime ceiling, 2s of
+  leeway at each end, plus 1s) before an upgraded verifier accepts tokens; a new
   `key_prefix` does not shorten that wait. Otherwise a `max_calls=1` token
   spent on an old verifier could be accepted once more by an upgraded one
   until it expires.
@@ -179,6 +179,14 @@ class RedisRevocationStore:
     through its signed expiry plus the verifier
     leeway (`REVOCATION_RETENTION_SECONDS`), so the store remains bounded
     without a background cleanup job.
+
+    Earlier releases keyed revocations by ``jti`` alone, and the two formats
+    are not read together. Before upgraded verifiers accept traffic, revoke
+    again every token that must stay revoked, or stop every old verifier and
+    wait at least 35 seconds. Revocations of ``FinalConsequenceAuthorizer``
+    envelopes last until each envelope's own ``expires_at``, which can be
+    later, so revoke those again rather than wait. A rollback loses every
+    revocation made in the new format the same way.
     """
 
     def __init__(self, client: "redis_module.Redis", *, key_prefix: str = "swarmauth:revoked:") -> None:

@@ -163,7 +163,9 @@ Given a token string `T` and an expected audience `A`, a verifier MUST:
    using the key from step 5. Reject on failure.
 7. Reject unless `claims.exp - claims.iat <= 30`.
 8. Reject unless `claims.iat - leeway <= now <= claims.exp + leeway`
-   (`leeway` defaults to 2 seconds, to absorb clock skew).
+   (`leeway` defaults to 2 seconds, to absorb clock skew, and must be an
+   integer from 0 to 2. Revocations (§9) and usage records (§10) are kept
+   only that long past `exp`, so a verifier refuses a larger leeway).
 9. If a revocation store was supplied, reject if `claims.jti` is revoked
    (§9). This step is skipped when the verifier passes no revocation
    store — revocation is opt-in, not required to verify a token.
@@ -391,8 +393,10 @@ shape. Delegation stores add `link(parent, child)` (by issuer and `jti` for
 each side) and `revoke_tree(iss, jti, *, expires_at)` / `revokeTree`, which
 revokes a token and every linked descendant.
 
-Both stores key a revocation by issuer and `jti` (`token_key`, a
-length-prefixed `iss` followed by `jti`) until the token's own `exp` plus
+Both stores key a revocation by issuer and `jti` (`token_key`: the number
+of UTF-8 bytes in `iss` in decimal, `:`, `iss`, `:`, `jti`, so
+`token_key("agent:café-🐝", "j1")` is `"16:agent:café-🐝:j1"` in every SDK;
+`iss` must be non-empty) until the token's own `exp` plus
 the verifier's maximum leeway — a JCT can never legitimately be accepted
 after that, so there is never a reason to remember a revocation past that
 point, and both stores forget it automatically without a cleanup job.

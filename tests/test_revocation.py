@@ -1,12 +1,13 @@
 import time
 
 import pytest
+from pydantic import ValidationError
 
 from swarmauth.crypto import KeyPair
 from swarmauth.exceptions import TokenRevokedError
 from swarmauth.middleware import guard, verify_and_check
 from swarmauth.revocation import InMemoryDelegationRevocationStore, InMemoryRevocationStore, token_key
-from swarmauth.token import CapabilityToken
+from swarmauth.token import CapabilityClaims, CapabilityToken
 
 
 def test_in_memory_store_reports_unrevoked_token_as_not_revoked():
@@ -165,6 +166,21 @@ def test_token_keys_cannot_be_forged_by_shifting_the_separator():
     assert token_key("a", "b:c") != token_key("a:b", "c")
 
 
+def test_token_keys_count_utf8_bytes_like_every_sdk():
+    # 12 code points, 13 UTF-16 units, 16 UTF-8 bytes: the spec fixes bytes.
+    assert token_key("agent:café-🐝", "j1") == "16:agent:café-🐝:j1"
+    assert token_key("agent:a", "j1") == "7:agent:a:j1"
+
+
+def test_claims_refuse_an_empty_issuer_or_subject():
+    now = int(time.time())
+    for field in ("iss", "sub"):
+        fields = {"iss": "agent:a", "sub": "tool:b", "capabilities": ["tool:b"], "iat": now, "exp": now + 10}
+        fields[field] = ""
+        with pytest.raises(ValidationError):
+            CapabilityClaims(**fields)
+
+
 def test_old_jti_only_calls_fail_loudly():
     store = InMemoryDelegationRevocationStore()
     with pytest.raises(TypeError):
@@ -173,3 +189,18 @@ def test_old_jti_only_calls_fail_loudly():
         store.link("parent", "child", child_expires_at=int(time.time()) + 30)  # type: ignore[misc]
     with pytest.raises(TypeError):
         store.is_revoked("", "jti-1")
+
+
+def test_verifier_leeway_cannot_outlast_revocation_retention():
+    from swarmauth import MAX_LEEWAY_SECONDS
+    from swarmauth.revocation import REVOCATION_RETENTION_SECONDS
+
+    assert REVOCATION_RETENTION_SECONDS == MAX_LEEWAY_SECONDS + 1
+    keys = KeyPair.generate()
+    token = CapabilityToken.issue(
+        issuer_keypair=keys, iss="agent:a", sub="tool:b", capabilities=["tool:b"], ttl_seconds=10
+    )
+    for leeway in (-1, MAX_LEEWAY_SECONDS + 1, 10, True):
+        with pytest.raises(ValueError):
+            CapabilityToken.verify(token, issuer_public_key=keys.public_bytes, leeway_seconds=leeway)
+    CapabilityToken.verify(token, issuer_public_key=keys.public_bytes, leeway_seconds=MAX_LEEWAY_SECONDS)

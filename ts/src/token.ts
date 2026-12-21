@@ -154,6 +154,7 @@ function wireJsonToClaims(payload: unknown): CapabilityClaims {
   if (typeof p.iss !== "string" || typeof p.sub !== "string" || typeof p.jti !== "string") {
     throw new MalformedTokenError("Token payload has a wrongly-typed string claim");
   }
+  if (p.iss === "" || p.sub === "") throw new MalformedTokenError("'iss' and 'sub' must be non-empty strings");
   if (!Array.isArray(p.capabilities) || p.capabilities.length === 0 || !p.capabilities.every((c) => typeof c === "string" && c.length > 0)) {
     throw new MalformedTokenError("'capabilities' must be a non-empty array of non-empty strings");
   }
@@ -487,7 +488,7 @@ function assertAttenuated(parent: CapabilityClaims, child: CapabilityClaims): vo
 }
 
 async function assertNotRevoked(claims: CapabilityClaims, options: VerifyOptions): Promise<void> {
-  if (options.revocationStore && (await options.revocationStore.isRevoked(claims.iss, claims.jti))) {
+  if (options.revocationStore && (await isRevokedBy(options.revocationStore, claims.iss, claims.jti))) {
     throw new TokenRevokedError(`Token '${claims.jti}' has been revoked`);
   }
 }
@@ -534,6 +535,15 @@ async function verifyCore(token: string, options: VerifyOptions, holder: boolean
  * same checks as a root token -- signature, lifetime and revocation -- so
  * revoking a parent `jti` rejects every token attenuated from it.
  */
+/** A store written for the old `isRevoked(jti)` API would read the issuer as
+ * the jti and silently miss every revocation, so refuse it loudly. */
+function isRevokedBy(store: RevocationStore, iss: string, jti: string): boolean | Promise<boolean> {
+  if (typeof store.isRevoked === "function" && store.isRevoked.length === 1) {
+    throw new TypeError("revocationStore.isRevoked must take (iss, jti); a one-argument isRevoked(jti) store predates issuer-bound revocation");
+  }
+  return store.isRevoked(iss, jti);
+}
+
 export async function verify(token: string, options: VerifyOptions): Promise<CapabilityClaims> {
   if ((options.issuerPublicKey === undefined) === (options.registry === undefined)) {
     throw new TypeError("Pass exactly one of issuerPublicKey or registry");
@@ -591,7 +601,7 @@ export async function attenuate(options: AttenuateOptions): Promise<string> {
   requireCapabilities(options.capabilities);
   const parentClaims = parse(options.parent).claims;
   checkLifetime(parentClaims, 0, "Parent token");
-  if (options.revocationStore && (await options.revocationStore.isRevoked(parentClaims.iss, parentClaims.jti))) {
+  if (options.revocationStore && (await isRevokedBy(options.revocationStore, parentClaims.iss, parentClaims.jti))) {
     throw new TokenRevokedError(`Parent token '${parentClaims.jti}' has been revoked`);
   }
 

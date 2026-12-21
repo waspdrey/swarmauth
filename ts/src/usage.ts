@@ -10,6 +10,7 @@
  * limit cannot be enforced.
  */
 import { ConstraintViolationError, TokenExpiredError } from "./errors.js";
+import { tokenKey } from "./revocation.js";
 import { checkCapability, checkLifetime, checkParams, parse, resolveLeeway, verify, type CapabilityClaims, type VerifyOptions } from "./token.js";
 
 /** Kept past `exp` for as long as `verify` can accept the token: the
@@ -37,10 +38,10 @@ interface TokenUsage {
  * another grant's parent `jti` into its own child and spend that parent's
  * allowance. The issuer is authenticated by the signature and a delegate can
  * never sign as the root issuer, so binding the record to both keeps every
- * grant's counters out of other signers' reach. The issuer is
- * length-prefixed so no two (iss, jti) pairs share a key. */
+ * grant's counters out of other signers' reach. The key is
+ * `tokenKey(iss, jti)`, so no two (iss, jti) pairs share a key. */
 export function usageKey(claims: CapabilityClaims): string {
-  return `${claims.iss.length}:${claims.iss}:${claims.jti}`;
+  return tokenKey(claims.iss, claims.jti);
 }
 
 /** Process-local usage tracker keyed by issuer and `jti` (see `usageKey`).

@@ -12,12 +12,14 @@ import {
   InvalidSignatureError,
   KeyPair,
   KeyRegistry,
+  MalformedTokenError,
   TokenExpiredError,
   TokenRevokedError,
   buildToken,
   issue,
   parse,
   tokenKey,
+  usageKey,
   verify,
 } from "../src/index.js";
 import type { CapabilityClaims, RevocationStore } from "../src/index.js";
@@ -270,6 +272,26 @@ test("revocations are bound to the issuer, so a copied jti is not revoked with i
   assert.equal(store.isRevoked("agent:mallory", "victim-jti"), true);
   assert.equal(store.isRevoked(ROOT_ISS, "victim-jti"), false);
   assert.notEqual(tokenKey("a", "b:c"), tokenKey("a:b", "c"));
+});
+
+test("token keys count UTF-8 bytes like every SDK", () => {
+  // 12 code points, 13 UTF-16 units, 16 UTF-8 bytes: the spec fixes bytes.
+  assert.equal(tokenKey("agent:café-🐝", "j1"), "16:agent:café-🐝:j1");
+  assert.equal(usageKey({ ...claimsFor({ jti: "j1" }), iss: "agent:café-🐝" }), "16:agent:café-🐝:j1");
+});
+
+test("parse refuses an empty issuer or subject", async () => {
+  const keys = await KeyPair.generate();
+  for (const field of ["iss", "sub"] as const) {
+    const token = await buildToken(keys, { ...claimsFor({ jti: "empty" }), [field]: "" });
+    assert.throws(() => parse(token), MalformedTokenError);
+  }
+});
+
+test("verify refuses a store written for the old isRevoked(jti) API", async () => {
+  const { token, publicKey } = await directToken();
+  const legacy = { revoke() {}, isRevoked(jti: string) { return jti === "never"; } } as unknown as RevocationStore;
+  await assert.rejects(() => verify(token, { issuerPublicKey: publicKey, revocationStore: legacy }), TypeError);
 });
 
 test("old jti-only calls fail loudly", () => {

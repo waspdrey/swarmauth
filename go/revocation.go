@@ -15,7 +15,9 @@ const revocationRetentionSeconds int64 = 3
 // jti. A delegate chooses its child's jti, so keying by jti alone would let
 // revoking that child, or the delegate's tree, revoke another grant's token
 // with the same jti. The issuer is authenticated by the signature and
-// length-prefixed here, so no two (iss, jti) pairs share a key.
+// length-prefixed here, so no two (iss, jti) pairs share a key. The prefix
+// counts UTF-8 bytes, so every SDK files the same issuer under the same key
+// (SPEC.md §9).
 func TokenKey(iss, jti string) string {
 	return strconv.Itoa(len(iss)) + ":" + iss + ":" + jti
 }

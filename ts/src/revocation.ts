@@ -15,12 +15,15 @@
  * own child another grant's `jti`. Keying by `jti` alone would then let
  * revoking that child, or the delegate's tree, revoke the other grant's token
  * too. The issuer is authenticated by the signature and length-prefixed here,
- * so no two (iss, jti) pairs share a key. */
+ * so no two (iss, jti) pairs share a key. The prefix counts UTF-8 bytes, so
+ * every SDK files the same issuer under the same key (SPEC.md §9). */
 export function tokenKey(iss: string, jti: string): string {
   if (typeof iss !== "string" || iss === "") throw new TypeError("iss must be a non-empty string");
   if (typeof jti !== "string") throw new TypeError("jti must be a string");
-  return `${iss.length}:${iss}:${jti}`;
+  return `${utf8.encode(iss).length}:${iss}:${jti}`;
 }
+
+const utf8 = new TextEncoder();
 
 /** Storage boundary for tokens revoked through their expiry time. A token is
  * named by its issuer and `jti` together (see `tokenKey`). Methods may be

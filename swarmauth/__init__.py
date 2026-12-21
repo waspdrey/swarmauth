@@ -69,6 +69,7 @@ from swarmauth.receipts import (
     receipt_hash,
 )
 from swarmauth.revocation import (
+    MAX_LEEWAY_SECONDS,
     InMemoryDelegationRevocationStore,
     InMemoryRevocationStore,
     RevocationStore,
@@ -169,4 +170,5 @@ __all__ = [
     "secure_mcp_tool",
     "__version__",
     "token_key",
+    "MAX_LEEWAY_SECONDS",
 ]

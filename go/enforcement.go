@@ -32,10 +32,10 @@ type MemoryUsageTracker struct {
 // UsageKey is the key a usage record is filed under: the token's issuer and
 // jti. A delegate chooses its child's jti, so a record keyed by jti alone
 // would let it copy another grant's parent jti and spend that allowance.
-// The issuer is authenticated by the signature, and it is length-prefixed so
-// no two (iss, jti) pairs share a key.
+// The issuer is authenticated by the signature. The key is TokenKey(iss,
+// jti), so no two (iss, jti) pairs share a key.
 func UsageKey(claims *Claims) string {
-	return strconv.Itoa(len(claims.Iss)) + ":" + claims.Iss + ":" + claims.JTI
+	return TokenKey(claims.Iss, claims.JTI)
 }
 
 func NewMemoryUsageTracker() *MemoryUsageTracker {

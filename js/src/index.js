@@ -339,8 +339,17 @@ function isThenable(value) {
 
 /** `verify` is synchronous, so a store must answer synchronously: a Promise
  * would be truthy (always revoked) or, worse, settle after the tool ran. */
+// A store written for the old `isRevoked(jti)` API would read the issuer as
+// the jti and silently miss every revocation, so refuse it loudly.
+function requireIssuerBoundStore(store) {
+  if (typeof store.isRevoked === "function" && store.isRevoked.length === 1) {
+    throw new TypeError("revocationStore.isRevoked must take (iss, jti); a one-argument isRevoked(jti) store predates issuer-bound revocation");
+  }
+}
+
 function syncRevoked(store, iss, jti) {
   if (!store) return false;
+  requireIssuerBoundStore(store);
   const answer = store.isRevoked(iss, jti);
   if (isThenable(answer)) {
     answer.then(undefined, () => {});
@@ -624,10 +633,10 @@ const USAGE_RETENTION_AFTER_EXP_SECONDS = 3;
  * another grant's parent `jti` into its own child and spend that parent's
  * allowance. The issuer is authenticated by the signature and a delegate can
  * never sign as the root issuer, so binding the record to both keeps every
- * grant's counters out of other signers' reach. The issuer is
- * length-prefixed so no two (iss, jti) pairs share a key. */
+ * grant's counters out of other signers' reach. The key is
+ * `tokenKey(iss, jti)`, so no two (iss, jti) pairs share a key. */
 export function usageKey(claims) {
-  return `${claims.iss.length}:${claims.iss}:${claims.jti}`;
+  return tokenKey(claims.iss, claims.jti);
 }
 
 /** Process-local usage tracker keyed by issuer and `jti`, matching the reference SDK's
@@ -779,12 +788,15 @@ export function guard(fn, options) {
  * own child another grant's `jti`. Keying by `jti` alone would then let
  * revoking that child, or the delegate's tree, revoke the other grant's token
  * too. The issuer is authenticated by the signature and length-prefixed here,
- * so no two (iss, jti) pairs share a key. */
+ * so no two (iss, jti) pairs share a key. The prefix counts UTF-8 bytes, so
+ * every SDK files the same issuer under the same key (SPEC.md section 9). */
 export function tokenKey(iss, jti) {
   if (typeof iss !== "string" || iss === "") throw new TypeError("iss must be a non-empty string");
   if (typeof jti !== "string") throw new TypeError("jti must be a string");
-  return `${iss.length}:${iss}:${jti}`;
+  return `${UTF8.encode(iss).length}:${iss}:${jti}`;
 }
+
+const UTF8 = new TextEncoder();
 
 /** Process-local revocation store with automatic expiry, matching the
  * reference SDK's `InMemoryRevocationStore` (SPEC.md section 9). A token is

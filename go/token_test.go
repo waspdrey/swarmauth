@@ -398,3 +398,13 @@ func TestRevocationsAreBoundToTheIssuer(t *testing.T) {
 		t.Fatal("shifting the separator forges a token key")
 	}
 }
+
+func TestTokenKeysCountUTF8BytesLikeEverySDK(t *testing.T) {
+	// 12 code points, 13 UTF-16 units, 16 UTF-8 bytes: the spec fixes bytes.
+	if got := TokenKey("agent:café-🐝", "j1"); got != "16:agent:café-🐝:j1" {
+		t.Fatalf("TokenKey = %q", got)
+	}
+	if got := UsageKey(&Claims{Iss: "agent:café-🐝", JTI: "j1"}); got != "16:agent:café-🐝:j1" {
+		t.Fatalf("UsageKey = %q", got)
+	}
+}

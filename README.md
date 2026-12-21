@@ -227,8 +227,10 @@ with swarmauth.use_token(token):
     issue_refund("INV-100", 25.00)  # verified, scoped, then executed
 ```
 
-Outside `use_token`, or with an expired, tampered, revoked or wrongly scoped
-token, the call raises a `SwarmAuthError` subclass and `issue_refund` never runs.
+Outside `use_token`, or with an expired, tampered or wrongly scoped token, the
+call raises a `SwarmAuthError` subclass and `issue_refund` never runs. To
+refuse revoked tokens as well, pass a `revocation_store` (see
+[Revocation](#revocation)).
 
 ---
 
@@ -379,7 +381,11 @@ revocations = InMemoryDelegationRevocationStore()
 
 # TokenIssuer.attenuate(..., revocation_store=revocations) links each child it mints.
 child = swarmauth.TokenIssuer(worker_keys).attenuate(
-    parent, iss="agent:worker", capabilities=["tool:refund"], revocation_store=revocations,
+    parent,
+    iss="agent:worker",
+    capabilities=["tool:refund"],
+    constraints=swarmauth.Constraints(max_calls=1, max_amount_usd=100.0),
+    revocation_store=revocations,
 )
 
 _, claims, _ = swarmauth.CapabilityToken.parse(parent)
@@ -630,8 +636,9 @@ def issue_refund(invoice_id: str, amount_usd: float):
 - A reservation is never refunded: if Redis commits but the reply is lost, the
   call is refused and the allowance stays spent (fail closed).
 - **Upgrading:** usage and revocation keys are issuer-bound. Stop every old
-  verifier and wait at least 33 seconds before upgraded verifiers accept
-  tokens. See the [CHANGELOG](CHANGELOG.md).
+  verifier and wait at least 35 seconds before upgraded verifiers accept
+  tokens, and revoke again any token or consequence envelope that must stay
+  revoked. See the [CHANGELOG](CHANGELOG.md) for upgrade and rollback steps.
 
 ---
 

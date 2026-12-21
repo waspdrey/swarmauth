@@ -30,7 +30,7 @@ from swarmauth.exceptions import (
     TokenRevokedError,
 )
 from swarmauth.registry import KeyRegistry
-from swarmauth.revocation import RevocationStore
+from swarmauth.revocation import MAX_LEEWAY_SECONDS, RevocationStore
 
 TOKEN_TYPE = "JCT"  # JSON Capability Token
 ALG = "EdDSA"
@@ -114,6 +114,13 @@ class CapabilityClaims(BaseModel):
     def _capabilities_nonempty_strings(cls, v: list[str]) -> list[str]:
         if any(not isinstance(c, str) or not c for c in v):
             raise ValueError("capabilities must be a list of non-empty strings")
+        return v
+
+    @field_validator("iss", "sub")
+    @classmethod
+    def _required_nonempty(cls, v: str) -> str:
+        if not v:
+            raise ValueError("must be a non-empty string")
         return v
 
     @field_validator("dlg", "prf")
@@ -261,6 +268,12 @@ def _verify_core(
 ) -> CapabilityClaims:
     if (issuer_public_key is None) == (key_registry is None):
         raise ValueError("Pass exactly one of issuer_public_key or key_registry")
+    if (
+        isinstance(leeway_seconds, bool)
+        or not isinstance(leeway_seconds, int)
+        or not 0 <= leeway_seconds <= MAX_LEEWAY_SECONDS
+    ):
+        raise ValueError(f"leeway_seconds must be an integer from 0 to {MAX_LEEWAY_SECONDS}")
 
     header, claims, signing_input = CapabilityToken.parse(token)
     signature = b64url_decode(token.split(".")[2])

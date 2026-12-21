@@ -27,7 +27,7 @@ from swarmauth.exceptions import (
 )
 from swarmauth.policy import IssuerPolicy
 from swarmauth.registry import KeyRegistry
-from swarmauth.revocation import InMemoryDelegationRevocationStore, RevocationStore
+from swarmauth.revocation import InMemoryDelegationRevocationStore, RevocationStore, token_key
 from swarmauth.token import CapabilityClaims, CapabilityToken, Constraints, check_capability, check_params
 
 F = TypeVar("F", bound=Callable[..., Any])
@@ -240,9 +240,10 @@ def usage_key(claims: CapabilityClaims) -> str:
     parent's allowance. The issuer is authenticated by the signature, and a
     delegate can never sign as the root issuer, so binding the record to
     both keeps every grant's counters out of every other signer's reach.
-    The issuer is length-prefixed so no two (iss, jti) pairs share a key.
+    The key is ``token_key(iss, jti)``: the issuer's UTF-8 byte length, the
+    issuer and the ``jti``, so no two (iss, jti) pairs share a key.
     """
-    return f"{len(claims.iss)}:{claims.iss}:{claims.jti}"
+    return token_key(claims.iss, claims.jti)
 
 
 class UsageTracker:

@@ -12,10 +12,15 @@ import threading
 import time
 from typing import Protocol
 
+# The largest clock-skew allowance a verifier accepts. Revocations and usage
+# records are only kept this long past a token's expiry, so a larger leeway
+# would let a revoked or spent token through once they are forgotten.
+MAX_LEEWAY_SECONDS = 2
+
 # A revocation is kept past the token's signed expiry for as long as a
-# verifier with the default 2-second leeway can still accept the token, plus
-# the partial second that integer-second lifetime checks accept.
-REVOCATION_RETENTION_SECONDS = 3
+# verifier with the maximum leeway can still accept the token, plus the
+# partial second that integer-second lifetime checks accept.
+REVOCATION_RETENTION_SECONDS = MAX_LEEWAY_SECONDS + 1
 
 
 def token_key(iss: str, jti: str) -> str:
@@ -25,13 +30,14 @@ def token_key(iss: str, jti: str) -> str:
     its own child another grant's ``jti``. Keying by ``jti`` alone would then
     let revoking that child, or the delegate's tree, revoke the other grant's
     token too. The issuer is authenticated by the signature and length-prefixed
-    here, so no two (iss, jti) pairs share a key.
+    here, so no two (iss, jti) pairs share a key. The prefix counts UTF-8
+    bytes, so every SDK files the same issuer under the same key (SPEC.md §9).
     """
     if not isinstance(iss, str) or not iss:
         raise TypeError("iss must be a non-empty string")
     if not isinstance(jti, str):
         raise TypeError("jti must be a string")
-    return f"{len(iss)}:{iss}:{jti}"
+    return f"{len(iss.encode('utf-8', 'surrogatepass'))}:{iss}:{jti}"
 
 
 class RevocationStore(Protocol):

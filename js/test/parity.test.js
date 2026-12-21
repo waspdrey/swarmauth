@@ -203,6 +203,19 @@ test("revocations are bound to the issuer, so a copied jti is not revoked with i
   assert.throws(() => store.isRevoked("", "jti-1"), TypeError);
 });
 
+test("token keys count UTF-8 bytes like every SDK", () => {
+  // 12 code points, 13 UTF-16 units, 16 UTF-8 bytes: the spec fixes bytes.
+  assert.equal(tokenKey("agent:café-🐝", "j1"), "16:agent:café-🐝:j1");
+  assert.equal(usageKey({ iss: "agent:café-🐝", jti: "j1" }), "16:agent:café-🐝:j1");
+});
+
+test("verify refuses a store written for the old isRevoked(jti) API", () => {
+  const publicKey = publicKeyFromSeed(rootSeed);
+  const token = issue({ privateKey: rootSeed, iss: ROOT, sub: TOOL, capabilities: [TOOL] });
+  const legacy = { revoke() {}, isRevoked(jti) { return jti === "never"; } };
+  assert.throws(() => verify(token, { publicKey, revocationStore: legacy }), TypeError);
+});
+
 test("KeyRegistry revocation", () => {
   const registry = new KeyRegistry();
   const oldSeed = Buffer.alloc(32, 3);
